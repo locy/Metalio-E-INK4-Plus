@@ -1527,26 +1527,26 @@ static bool s_language_writer = false;            // 同时只运行一个语言
 #define LANG_EXTERNAL_LITERAL_LIST(X) \
     X(SD_UPLOAD_CONVERSION_HINT_EN, "\xEF\xBB\xBF" "Before uploading books and fonts, convert them with the tools at %s, then copy them into the corresponding SD folders. This can greatly improve book open efficiency and reading experience.\r\n") \
     X(SD_UPLOAD_CONVERSION_HINT_NO_LINK_EN, "\xEF\xBB\xBF" "Before uploading books and fonts, convert them with the appropriate tools, then copy them into the corresponding SD folders. This can greatly improve book open efficiency and reading experience.\r\n") \
-    X(SD_UPLOAD_CONVERSION_HINT_ZH, "\xEF\xBB\xBF" "书籍和字体在上传前建议经过此网站 %s 的工具转换后再上传到SD对应目录中，可大幅提升书籍打开效率和阅读体验。\r\n") \
-    X(SD_UPLOAD_CONVERSION_HINT_NO_LINK_ZH, "\xEF\xBB\xBF" "书籍和字体在上传前建议经过转换工具处理后再上传到SD对应目录中，可大幅提升书籍打开效率和阅读体验。\r\n") \
-    X(VISION_PHOTO_UPLOAD_FAILED, "Photo upload failed / 照片上传失败，请重试") \
-    X(VISION_SERVICE_NOT_CONFIGURED, "Vision service is not configured / 未配置视觉服务") \
-    X(VISION_CAMERA_CAPTURE_UNAVAILABLE_RETRY, "Camera capture unavailable: retry / 无法拍摄，请重试") \
-    X(VISION_NETWORK_IS_UNAVAILABLE, "Network is unavailable / 网络不可用，请重试") \
-    X(VISION_CANNOT_CONNECT_TO_VISION_SERVICE, "Cannot connect to vision service / 无法连接视觉服务") \
-    X(VISION_HTTP_ERROR, "Vision service HTTP error / 视觉服务 HTTP 错误: ") \
-    X(VISION_RESPONSE_TOO_LARGE, "Vision response is too large / 视觉识别结果过长") \
-    X(VISION_RESPONSE_FAILED, "Vision response failed / 未能获取视觉识别结果，请重试") \
-    X(VISION_REQUEST_FAILED, "Vision request failed / 视觉请求失败，请重试") \
-    X(MCP_TOOL_GET_DEVICE_STATUS, "Get the current device status, including audio, screen, battery and network.\n查询当前设备状态，包括音频、屏幕、电池和网络。") \
-    X(MCP_TOOL_SET_SPEAKER_VOLUME, "Set speaker volume. Query device status first if the current volume is unknown.\n设置扬声器音量；当前音量未知时先查询设备状态。") \
-    X(MCP_TOOL_SET_SCREEN_BRIGHTNESS, "Set screen brightness.\n设置屏幕亮度。") \
-    X(MCP_TOOL_TAKE_PHOTO, "Take a photo and explain it when asked to see or identify something.\n拍照并识别画面，适用于查看或辨认眼前事物。") \
-    X(MCP_TOOL_GET_SYSTEM_INFORMATION, "Get system information.\n获取系统信息。") \
-    X(MCP_TOOL_REBOOT_THE_SYSTEM, "Reboot the system.\n重启设备。") \
-    X(MCP_TOOL_DOWNLOAD_AND_INSTALL_FIRMWARE_THEN_REBOOT, "Download and install firmware, then reboot.\n下载并安装固件，完成后重启。") \
-    X(MCP_ERROR_INVALID_TOOL_ARGUMENTS, "工具参数无效，请检查请求。Invalid tool arguments.") \
-    X(MCP_ERROR_TOOL_EXECUTION_FAILED_PLEASE_RETRY, "工具执行失败，请重试。Tool execution failed. Please retry.")
+    X(SD_UPLOAD_CONVERSION_HINT_ZH, "\xEF\xBB\xBF" "書籍和字型在上傳前建議經過此網站 %s 的工具轉換後再上傳到SD對應目錄中，可大幅提升書籍開啟效率和閱讀體驗。\r\n") \
+    X(SD_UPLOAD_CONVERSION_HINT_NO_LINK_ZH, "\xEF\xBB\xBF" "書籍和字型在上傳前建議經過轉換工具處理後再上傳到SD對應目錄中，可大幅提升書籍開啟效率和閱讀體驗。\r\n") \
+    X(VISION_PHOTO_UPLOAD_FAILED, "Photo upload failed / 照片上傳失敗，請重試") \
+    X(VISION_SERVICE_NOT_CONFIGURED, "Vision service is not configured / 未設定視覺服務") \
+    X(VISION_CAMERA_CAPTURE_UNAVAILABLE_RETRY, "Camera capture unavailable: retry / 無法拍攝，請重試") \
+    X(VISION_NETWORK_IS_UNAVAILABLE, "Network is unavailable / 網路不可用，請重試") \
+    X(VISION_CANNOT_CONNECT_TO_VISION_SERVICE, "Cannot connect to vision service / 無法連線視覺服務") \
+    X(VISION_HTTP_ERROR, "Vision service HTTP error / 視覺服務 HTTP 錯誤: ") \
+    X(VISION_RESPONSE_TOO_LARGE, "Vision response is too large / 視覺辨識結果過長") \
+    X(VISION_RESPONSE_FAILED, "Vision response failed / 未能取得視覺辨識結果，請重試") \
+    X(VISION_REQUEST_FAILED, "Vision request failed / 視覺請求失敗，請重試") \
+    X(MCP_TOOL_GET_DEVICE_STATUS, "Get the current device status, including audio, screen, battery and network.\n查詢目前裝置狀態，包括音訊、螢幕、電池和網路。") \
+    X(MCP_TOOL_SET_SPEAKER_VOLUME, "Set speaker volume. Query device status first if the current volume is unknown.\n設定揚聲器音量；目前音量未知時先查詢裝置狀態。") \
+    X(MCP_TOOL_SET_SCREEN_BRIGHTNESS, "Set screen brightness.\n設定螢幕亮度。") \
+    X(MCP_TOOL_TAKE_PHOTO, "Take a photo and explain it when asked to see or identify something.\n拍照並辨識畫面，適用於檢視或辨認眼前事物。") \
+    X(MCP_TOOL_GET_SYSTEM_INFORMATION, "Get system information.\n取得系統資訊。") \
+    X(MCP_TOOL_REBOOT_THE_SYSTEM, "Reboot the system.\n重新啟動裝置。") \
+    X(MCP_TOOL_DOWNLOAD_AND_INSTALL_FIRMWARE_THEN_REBOOT, "Download and install firmware, then reboot.\n下載並安裝韌體，完成後重新啟動。") \
+    X(MCP_ERROR_INVALID_TOOL_ARGUMENTS, "工具引數無效，請檢查請求。Invalid tool arguments.") \
+    X(MCP_ERROR_TOOL_EXECUTION_FAILED_PLEASE_RETRY, "工具執行失敗，請重試。Tool execution failed. Please retry.")
 
 // X(name, zh, en)
 #define LANG_WEB_STRING_LIST(X) \
@@ -1677,51 +1677,51 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(WEB_FILEMAN_TEXT, "。", ".")
 
 static const WeatherPhenom kPhenoms[] = {
-    {"00", "晴", "Sunny", "Clear"},
-    {"01", "多云", "Cloudy", "Cloudy"},
-    {"02", "阴", "Overcast", "Overcast"},
-    {"03", "阵雨", "Shower", "Shower"},
-    {"04", "雷阵雨", "Thundershower", "Thundershower"},
-    {"05", "雷阵雨伴有冰雹", "Thundershower with hail", "Thundershower with hail"},
-    {"06", "雨夹雪", "Sleet", "Sleet"},
-    {"07", "小雨", "Light rain", "Light rain"},
-    {"08", "中雨", "Moderate rain", "Moderate rain"},
-    {"09", "大雨", "Heavy rain", "Heavy rain"},
-    {"10", "暴雨", "Storm", "Storm"},
-    {"11", "大暴雨", "Heavy storm", "Heavy storm"},
-    {"12", "特大暴雨", "Severe storm", "Severe storm"},
-    {"13", "阵雪", "Snow flurry", "Snow flurry"},
-    {"14", "小雪", "Light snow", "Light snow"},
-    {"15", "中雪", "Moderate snow", "Moderate snow"},
-    {"16", "大雪", "Heavy snow", "Heavy snow"},
-    {"17", "暴雪", "Snowstorm", "Snowstorm"},
-    {"18", "雾", "Fog", "Fog"},
-    {"19", "冻雨", "Ice rain", "Ice rain"},
-    {"20", "沙尘暴", "Duststorm", "Duststorm"},
-    {"21", "小到中雨", "Light to moderate rain", "Light to moderate rain"},
-    {"22", "中到大雨", "Moderate to heavy rain", "Moderate to heavy rain"},
-    {"23", "大到暴雨", "Heavy rain to storm", "Heavy rain to storm"},
-    {"24", "暴雨到大暴雨", "Storm to heavy storm", "Storm to heavy storm"},
-    {"25", "大暴雨到特大暴雨", "Heavy to severe storm", "Heavy to severe storm"},
-    {"26", "小到中雪", "Light to moderate snow", "Light to moderate snow"},
-    {"27", "中到大雪", "Moderate to heavy snow", "Moderate to heavy snow"},
-    {"28", "大到暴雪", "Heavy snow to snowstorm", "Heavy snow to snowstorm"},
-    {"29", "浮尘", "Dust", "Dust"},
-    {"30", "扬沙", "Sand", "Sand"},
-    {"31", "强沙尘暴", "Sandstorm", "Sandstorm"},
-    {"32", "浓雾", "Dense fog", "Dense fog"},
-    {"33", "龙卷风", "Tornado", "Tornado"},
-    {"34", "弱高吹雪", "Weak high blow snow", "Weak high blow snow"},
-    {"35", "轻雾", "Mist", "Mist"},
-    {"49", "强浓雾", "Heavy dense fog", "Heavy dense fog"},
-    {"53", "霾", "Haze", "Haze"},
-    {"54", "中度霾", "Moderate haze", "Moderate haze"},
-    {"55", "重度霾", "Severe haze", "Severe haze"},
-    {"56", "严重霾", "Hazardous haze", "Hazardous haze"},
-    {"57", "大雾", "Heavy fog", "Heavy fog"},
-    {"58", "特强浓雾", "Extra-heavy dense fog", "Extra-heavy dense fog"},
-    {"301", "雨", "Rain", "Rain"},
-    {"302", "雪", "Snow", "Snow"},
+    {"00", "晴", "Sunny", "Clear", "晴"},
+    {"01", "多雲", "Cloudy", "Cloudy", "多云"},
+    {"02", "陰", "Overcast", "Overcast", "阴"},
+    {"03", "陣雨", "Shower", "Shower", "阵雨"},
+    {"04", "雷陣雨", "Thundershower", "Thundershower", "雷阵雨"},
+    {"05", "雷陣雨伴有冰雹", "Thundershower with hail", "Thundershower with hail", "雷阵雨伴有冰雹"},
+    {"06", "雨夾雪", "Sleet", "Sleet", "雨夹雪"},
+    {"07", "小雨", "Light rain", "Light rain", "小雨"},
+    {"08", "中雨", "Moderate rain", "Moderate rain", "中雨"},
+    {"09", "大雨", "Heavy rain", "Heavy rain", "大雨"},
+    {"10", "暴雨", "Storm", "Storm", "暴雨"},
+    {"11", "大暴雨", "Heavy storm", "Heavy storm", "大暴雨"},
+    {"12", "特大暴雨", "Severe storm", "Severe storm", "特大暴雨"},
+    {"13", "陣雪", "Snow flurry", "Snow flurry", "阵雪"},
+    {"14", "小雪", "Light snow", "Light snow", "小雪"},
+    {"15", "中雪", "Moderate snow", "Moderate snow", "中雪"},
+    {"16", "大雪", "Heavy snow", "Heavy snow", "大雪"},
+    {"17", "暴雪", "Snowstorm", "Snowstorm", "暴雪"},
+    {"18", "霧", "Fog", "Fog", "雾"},
+    {"19", "凍雨", "Ice rain", "Ice rain", "冻雨"},
+    {"20", "沙塵暴", "Duststorm", "Duststorm", "沙尘暴"},
+    {"21", "小到中雨", "Light to moderate rain", "Light to moderate rain", "小到中雨"},
+    {"22", "中到大雨", "Moderate to heavy rain", "Moderate to heavy rain", "中到大雨"},
+    {"23", "大到暴雨", "Heavy rain to storm", "Heavy rain to storm", "大到暴雨"},
+    {"24", "暴雨到大暴雨", "Storm to heavy storm", "Storm to heavy storm", "暴雨到大暴雨"},
+    {"25", "大暴雨到特大暴雨", "Heavy to severe storm", "Heavy to severe storm", "大暴雨到特大暴雨"},
+    {"26", "小到中雪", "Light to moderate snow", "Light to moderate snow", "小到中雪"},
+    {"27", "中到大雪", "Moderate to heavy snow", "Moderate to heavy snow", "中到大雪"},
+    {"28", "大到暴雪", "Heavy snow to snowstorm", "Heavy snow to snowstorm", "大到暴雪"},
+    {"29", "浮塵", "Dust", "Dust", "浮尘"},
+    {"30", "揚沙", "Sand", "Sand", "扬沙"},
+    {"31", "強沙塵暴", "Sandstorm", "Sandstorm", "强沙尘暴"},
+    {"32", "濃霧", "Dense fog", "Dense fog", "浓雾"},
+    {"33", "龍捲風", "Tornado", "Tornado", "龙卷风"},
+    {"34", "弱高吹雪", "Weak high blow snow", "Weak high blow snow", "弱高吹雪"},
+    {"35", "輕霧", "Mist", "Mist", "轻雾"},
+    {"49", "強濃霧", "Heavy dense fog", "Heavy dense fog", "强浓雾"},
+    {"53", "霾", "Haze", "Haze", "霾"},
+    {"54", "中度霾", "Moderate haze", "Moderate haze", "中度霾"},
+    {"55", "重度霾", "Severe haze", "Severe haze", "重度霾"},
+    {"56", "嚴重霾", "Hazardous haze", "Hazardous haze", "严重霾"},
+    {"57", "大霧", "Heavy fog", "Heavy fog", "大雾"},
+    {"58", "特強濃霧", "Extra-heavy dense fog", "Extra-heavy dense fog", "特强浓雾"},
+    {"301", "雨", "Rain", "Rain", "雨"},
+    {"302", "雪", "Snow", "Snow", "雪"},
 };
 
 enum class LangStringId : size_t {
@@ -1877,7 +1877,7 @@ const char* WeatherMapTextToCode(const char* text) {
         return nullptr;
     }
     for (const auto& p : kPhenoms) {
-        if (std::strcmp(text, p.zh) == 0 || std::strcmp(text, p.en_day) == 0 || std::strcmp(text, p.en_night) == 0) {
+        if (std::strcmp(text, p.zh) == 0 || std::strcmp(text, p.zh_src) == 0 || std::strcmp(text, p.en_day) == 0 || std::strcmp(text, p.en_night) == 0) {
             return p.code;
         }
     }
