@@ -1270,7 +1270,6 @@ CONFIG_PRODUCT_DOMESTIC=y
 # CONFIG_PRODUCT_GLOBAL is not set
 # default:
 CONFIG_DISPLAY_BACKEND_EPDIY=y
-# default:
 # end of Hardware configuration / 硬件配置
 
 #

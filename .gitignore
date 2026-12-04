@@ -10,6 +10,11 @@ components/*
 !components/epdiy/**
 managed_components/
 build/
+/firmware/
+/daily-builds/
+/logs/
+/metalio-e-ink4.bin
+/docs/dispatch/
 .vscode/
 .cursor/
 .devcontainer/
