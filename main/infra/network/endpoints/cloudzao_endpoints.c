@@ -5,7 +5,7 @@
 const char cloudzao_app_store_url[] = "";
 const char cloudzao_host[] = "http://192.168.7.5:8010";
 const char cloudzao_ota_url[] = "";
-const char xiaozhi_ota_url[] = "";
+const char xiaozhi_ota_url[] = "http://192.168.7.5:8003/xiaozhi/ota/";
 const char yunxin_binding_url[] = "";
 #if CONFIG_PRODUCT_GLOBAL
 const char yunxin_ota_url[] = "";

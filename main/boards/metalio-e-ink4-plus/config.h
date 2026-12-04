@@ -194,10 +194,10 @@
 
 #if CONFIG_PRODUCT_GLOBAL
 #define BOARD_DEFAULT_LANGUAGE "en-US"  // 未保存语言偏好时的默认语言
-#define BOARD_CHAT_PROVIDER_DEFAULT 2   // 默认对话云服务：0百问、1小智、2网易
+#define BOARD_CHAT_PROVIDER_DEFAULT 1   // 默认对话云服务：0百问、1小智、2网易（改为小智，接自架 xiaozhi-esp32-server）
 #else
 #define BOARD_DEFAULT_LANGUAGE "zh-CN"  // 未保存语言偏好时的默认语言
-#define BOARD_CHAT_PROVIDER_DEFAULT 0   // 默认对话云服务：0百问、1小智、2网易
+#define BOARD_CHAT_PROVIDER_DEFAULT 1   // 默认对话云服务：0百问、1小智、2网易（改为小智，接自架 xiaozhi-esp32-server）
 #endif
 
 #endif /* METALIO_E_INK4_PLUS_CONFIG_H */
