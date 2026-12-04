@@ -3,7 +3,7 @@
 
 // Production endpoints.
 const char cloudzao_app_store_url[] = "";
-const char cloudzao_host[] = "";
+const char cloudzao_host[] = "http://192.168.7.5:8010";
 const char cloudzao_ota_url[] = "";
 const char xiaozhi_ota_url[] = "";
 const char yunxin_binding_url[] = "";
@@ -20,9 +20,9 @@ const char cloudzao_book_tools_url[] = "";
 const char cloudzao_path_sinicloud_token[] = "";
 const char cloudzao_path_asr_transcribe[] = "";
 const char cloudzao_path_asr_audio_records[] = "";
-const char cloudzao_path_checklist_items_all[] = "";
-const char cloudzao_path_checklist_item_prefix[] = "";
-const char cloudzao_path_checklist_item_complete_suffix[] = "";
+const char cloudzao_path_checklist_items_all[] = "/checklist/items";
+const char cloudzao_path_checklist_item_prefix[] = "/checklist/items/";
+const char cloudzao_path_checklist_item_complete_suffix[] = "/complete";
 const char cloudzao_path_weather_latest[] = "";
 const char cloudzao_path_device_settings_tts[] = "";
 const char cloudzao_path_push_resources_next[] = "";
