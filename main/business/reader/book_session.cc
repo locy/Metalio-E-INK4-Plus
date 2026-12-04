@@ -1642,6 +1642,18 @@ void BookSession::Close() {
     epub_toc_positions_.clear();
 }
 
+bool BookSession::IsPathOpen(const std::string& book_path) {
+#ifndef EBOOK_EMULATOR
+    std::lock_guard<std::mutex> lock(book_file_mu);
+    for (const auto& item : open_books) {
+        if (item.second == book_path) {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
 #ifndef EBOOK_EMULATOR
 bool BookSession::DeleteFile(const char* book) {
     if (!book || DetectFormatByPath(book) == BookFormat::kUnknown) {

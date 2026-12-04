@@ -1545,6 +1545,13 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(MCP_TOOL_GET_SYSTEM_INFORMATION, "Get system information.\n取得系統資訊。") \
     X(MCP_TOOL_REBOOT_THE_SYSTEM, "Reboot the system.\n重新啟動裝置。") \
     X(MCP_TOOL_DOWNLOAD_AND_INSTALL_FIRMWARE_THEN_REBOOT, "Download and install firmware, then reboot.\n下載並安裝韌體，完成後重新啟動。") \
+    X(MCP_TOOL_READER_STATUS, "Get the most recently read e-book: title, chapter and progress.\n查詢最近閱讀的電子書：書名、章節與進度；沒有書時會說明。") \
+    X(MCP_TOOL_READER_READ_PAGE, "Read the current page text of the most recently read e-book aloud. Use advance=true to move to the next page afterwards; when the user says continue / next page, call with advance=true.\n朗讀最近閱讀電子書的目前這一頁原文。advance=true 時念完後翻到下一頁並存進度；使用者說「繼續」「下一頁」「念書」時帶 advance=true，只想重念這頁才用 false。") \
+    X(MCP_READER_NO_BOOK, "目前沒有開著的書，請先在閱讀裡打開一本書。") \
+    X(MCP_READER_BUSY, "這本書正在閱讀畫面裡開著，請先離開閱讀畫面再叫我念。") \
+    X(MCP_READER_OPEN_FAILED, "這本書打不開，請到閱讀裡重新打開看看。") \
+    X(MCP_READER_IMAGE_PAGE, "這頁是圖片，沒有文字可以念。") \
+    X(MCP_READER_BOOK_END, "這本書已經念完了。") \
     X(MCP_ERROR_INVALID_TOOL_ARGUMENTS, "工具引數無效，請檢查請求。Invalid tool arguments.") \
     X(MCP_ERROR_TOOL_EXECUTION_FAILED_PLEASE_RETRY, "工具執行失敗，請重試。Tool execution failed. Please retry.")
 

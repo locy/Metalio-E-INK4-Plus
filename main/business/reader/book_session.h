@@ -136,6 +136,14 @@ public:
     /** @brief 停钟并提交最终进度快照，避免延迟析构覆盖新会话的进度。 */
     bool PrepareClose();
 
+    /** @brief 唯讀取用（如語音朗讀）：關閉時不回寫進度，避免未翻頁也改動 .pos。 */
+    void DiscardCloseProgress() {
+        close_progress_queued_ = true;
+    }
+
+    /** @brief 查詢指定書籍是否已被任一會話開啟（如正文畫面），供旁路讀取避讓。 */
+    static bool IsPathOpen(const std::string& book_path);
+
     /** @brief 查询会话是否已成功打开书籍 */
     bool IsOpen() const {
         return open_;
