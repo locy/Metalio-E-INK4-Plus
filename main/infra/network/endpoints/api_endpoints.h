@@ -16,6 +16,7 @@ inline const char* const kApiChecklistItemPrefix = cloudzao_path_checklist_item_
 inline const char* const kApiChecklistItemCompleteSuffix = cloudzao_path_checklist_item_complete_suffix;
 inline const char* const kApiWeatherLatest = cloudzao_path_weather_latest;
 inline const char* const kApiDeviceSettingsTts = cloudzao_path_device_settings_tts;
+inline const char* const kApiPushHost = cloudzao_push_host;
 inline const char* const kApiPushResourcesNext = cloudzao_path_push_resources_next;
 inline const char* const kApiPushResources = cloudzao_path_push_resources;
 inline const char* const kApiLibrarySync = cloudzao_path_library_sync;
@@ -94,12 +95,20 @@ inline std::string ApiDeviceSettingsTtsUrl() {
     return ApiUrl(kApiDeviceSettingsTts);
 }
 
+// 推送走独立 host（kApiPushHost），不借用业务 API 基址（kApiHost），
+// 这样自架 checklist 跟官方 APP 推送可以同时接，互不影响。
 inline std::string ApiPushResourcesNextUrl() {
-    return ApiUrl(kApiPushResourcesNext);
+    if (kApiPushHost[0] == '\0' || kApiPushResourcesNext[0] == '\0') {
+        return {};
+    }
+    return std::string(kApiPushHost) + kApiPushResourcesNext;
 }
 
 inline std::string ApiPushResourcesUrl() {
-    return ApiUrl(kApiPushResources);
+    if (kApiPushHost[0] == '\0' || kApiPushResources[0] == '\0') {
+        return {};
+    }
+    return std::string(kApiPushHost) + kApiPushResources;
 }
 
 inline std::string ApiLibrarySyncUrl() {

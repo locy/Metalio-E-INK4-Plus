@@ -24,6 +24,7 @@ extern const char cloudzao_path_checklist_item_prefix[];           // 待办项�
 extern const char cloudzao_path_checklist_item_complete_suffix[];  // 待办项完成后缀
 extern const char cloudzao_path_weather_latest[];                  // 实时天气
 extern const char cloudzao_path_device_settings_tts[];             // TTS 偏好
+extern const char cloudzao_push_host[];                            // APP 推送基址（独立于业务 API 基址，可单独指回官方）
 extern const char cloudzao_path_push_resources_next[];             // 下一条推送
 extern const char cloudzao_path_push_resources[];                  // 推送队列删除
 extern const char cloudzao_path_library_sync[];                    // 书库同步
