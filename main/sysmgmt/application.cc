@@ -1,5 +1,7 @@
+#include <atomic>
 #include <new>
 #include <esp_log.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <ssid_manager.h>
@@ -47,6 +49,73 @@
 static constexpr const char* TAG = "Application";
 static constexpr EventBits_t kClock = 1;
 static constexpr EventBits_t kConversation = 2;
+
+// ---- 語音開畫面（MCP self.ui.open） ----
+// MCP 呼叫必在百問對話中；離開百問頁會 StopSession，立刻切頁會把這輪回覆切斷。
+// ponytail: 每 500ms 看裝置狀態，等回覆念完（見過 speaking 再離開）才切；最多等 20 秒，
+// 沒有排隊系統，新請求覆蓋舊請求。
+static constexpr int kMcpUiHome = 0;               // 首頁；其餘值為 UiAppId
+static std::atomic<int> s_mcp_ui_target{-1};       // -1 表示無待切畫面
+static std::atomic<int> s_mcp_ui_ticks{0};
+static std::atomic<bool> s_mcp_ui_spoke{false};
+
+static void McpUiOpenNow(void*) {
+    const int target = s_mcp_ui_target.exchange(-1);
+    if (target == kMcpUiHome) {
+        UiOpenHome();
+    } else if (target > 0 && !UiOpenApp(static_cast<UiAppId>(target))) {
+        ESP_LOGW(TAG, "operation=mcp_open_ui result=blocked target=%d", target);
+    }
+}
+
+static void McpUiPoll(void* timer) {
+    const bool speaking = SystemState::GetInstance().Device() == kDeviceStateSpeaking;
+    if (speaking) {
+        s_mcp_ui_spoke.store(true);
+    }
+    if ((s_mcp_ui_spoke.load() && !speaking) || s_mcp_ui_ticks.fetch_add(1) >= 40) {
+        esp_timer_stop(*static_cast<esp_timer_handle_t*>(timer));
+        if (!ScreenLvAsync(McpUiOpenNow)) {
+            ESP_LOGW(TAG, "operation=mcp_open_ui result=queue_full");
+        }
+    }
+}
+
+static bool McpRequestOpenUi(const std::string& target) {
+    int id = -1;
+    if (target == "home") {
+        id = kMcpUiHome;
+    } else if (target == "bookshelf") {
+        id = static_cast<int>(UiAppId::Book);
+    } else if (target == "todo") {
+        id = static_cast<int>(UiAppId::Checklist);
+    } else if (target == "settings") {
+        id = static_cast<int>(UiAppId::Settings);
+    } else if (target == "assistant") {
+        return true;  // 語音呼叫當下就在百問對話中，不需切換
+    } else {
+        return false;
+    }
+    static esp_timer_handle_t timer = nullptr;
+    static const bool created = [] {
+        const esp_timer_create_args_t args = {
+            .callback = McpUiPoll,
+            .arg = &timer,
+            .dispatch_method = ESP_TIMER_TASK,
+            .name = "mcp_ui_open",
+            .skip_unhandled_events = true,
+        };
+        return esp_timer_create(&args, &timer) == ESP_OK;
+    }();
+    if (!created) {
+        return false;
+    }
+    esp_timer_stop(timer);  // 未啟動時回 ESP_ERR_INVALID_STATE，可忽略
+    s_mcp_ui_ticks.store(0);
+    s_mcp_ui_spoke.store(false);
+    s_mcp_ui_target.store(id);
+    return esp_timer_start_periodic(timer, 500 * 1000) == ESP_OK;
+}
 
 bool Application::InitializeRuntime() {
     event_group_ = xEventGroupCreate();
@@ -239,7 +308,8 @@ bool Application::Start() try {
     BootStandbyCheckpoint();
     InitializeDeviceMcpTools(
         board,
-        {SystemRequestReboot, [](const std::string& url) { return FirmwareUpdate::GetInstance().RequestManual(url); }},
+        {SystemRequestReboot, [](const std::string& url) { return FirmwareUpdate::GetInstance().RequestManual(url); },
+         McpRequestOpenUi},
         [](const std::string& payload) { ConversationController::GetInstance().SendMcpMessage(payload); });
 
     AudioRuntime::GetInstance().StopIfUnused();

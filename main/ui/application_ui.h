@@ -27,6 +27,9 @@ UiAppInfo UiGetAppInfo(UiAppId id);
  */
 bool UiOpenApp(UiAppId id);
 
+/** @brief 在界面上下文請求回首頁（同首頁鍵語意，快捷面板開著時先收起面板）。 */
+void UiOpenHome();
+
 /** @brief 在首次建屏前绑定各应用与公共导航的协作入口。 */
 void UiInitializeApplications();
 

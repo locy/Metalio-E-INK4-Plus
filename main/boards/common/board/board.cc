@@ -6,6 +6,7 @@
 #include <esp_ota_ops.h>
 #include <esp_random.h>
 #include "board.h"
+#include "boards/common/display/frontlight.h"
 #include "boards/common/audio/audio_codec.h"
 #include "assets/lang_config.h"
 #include "infra/storage/settings.h"
@@ -83,6 +84,14 @@ std::string Board::EncodeDeviceStatusJson(const char* network_type, const char* 
     auto* backlight = board.GetBacklight();
     if (!screen || (backlight && !cJSON_AddNumberToObject(screen, "brightness", backlight->brightness()))) {
         return failed();
+    }
+    // 本板無背光，亮度由前光提供（目標值，非漸變中的瞬時值）
+    if (auto& light = Frontlight::GetInstance(); !backlight && light.initialized()) {
+        if (!cJSON_AddNumberToObject(screen, "brightness", light.target_brightness()) ||
+            !cJSON_AddBoolToObject(screen, "frontlight_on", light.cct() != FrontlightCct::kOff) ||
+            !cJSON_AddNumberToObject(screen, "warmth", light.warmth())) {
+            return failed();
+        }
     }
     int level = 0;
     bool charging = false;

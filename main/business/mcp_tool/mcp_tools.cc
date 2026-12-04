@@ -20,13 +20,16 @@
 #include "boards/common/audio/audio_codec.h"
 #include "boards/common/camera/camera.h"
 #include "boards/common/display/backlight.h"
+#include "boards/common/display/frontlight.h"
 #include "business/conversation/vision/camera_vision.h"
 #include "boards/common/storage/SdCardManager.hpp"
 #include "boards/common/storage/sd_directory_page.h"
+#include "business/reader/book_bookmark_jobs.h"
 #include "business/reader/book_home_snapshot.h"
 #include "business/reader/book_library.h"
 #include "business/reader/book_session.h"
 #include "lang_literals.h"
+#include "sysmgmt/update/firmware_update.h"
 
 static CameraVision s_vision;
 
@@ -428,6 +431,173 @@ static bool RunVoiceRead(ReaderDirection dir, bool want_text, ReaderSnapshot& ou
         out);
 }
 
+// ---- 書籤：對象是語音朗讀用的同一本書（s_voice.selected_path，未選則最近閱讀），沿用 Image 執行緒模式 ----
+static constexpr size_t kBookmarkReplyMax = 10;
+static constexpr size_t kBookmarkExcerptChars = 40;
+
+struct BookmarkReply {
+    bool ok = false;
+    std::string message;               // 失敗時要念給使用者的說明
+    std::string title;
+    bool selected = false;             // 同 ReaderSnapshot::selected
+    bool already = false;              // add：這頁原本就有書籤
+    std::vector<std::string> excerpts; // add：新書籤摘要；list：新到舊前 N 筆摘要
+    size_t total = 0;                  // list：書籤總數
+};
+
+static std::string Utf8Prefix(const std::string& s, size_t chars) {
+    size_t i = 0;
+    for (size_t n = 0; i < s.size() && n < chars; ++n) {
+        const auto c = static_cast<unsigned char>(s[i]);
+        i += c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+    }
+    std::string out = s.substr(0, std::min(i, s.size()));
+    std::replace(out.begin(), out.end(), '\n', ' ');
+    return out;
+}
+
+// 開語音朗讀那本書（只讀，不改 .pos）；選書規則與 ReadVoiceBook 相同。失敗回空並填 out.message。
+static std::unique_ptr<BookSession> OpenVoiceBookForBookmark(BookmarkReply& out) {
+    if (!SdCardManager::GetInstance().IsMounted()) {
+        out.message = LangLiteral_MCP_READER_NO_BOOK;
+        return nullptr;
+    }
+    std::string path;
+    {
+        std::lock_guard<std::mutex> lock(s_voice.mu);
+        path = s_voice.selected_path;
+    }
+    out.selected = !path.empty();
+    if (path.empty()) {
+        path = BookHomeSnapshotLoadLatestAbsPath();
+    }
+    if (path.empty()) {
+        out.message = LangLiteral_MCP_READER_NO_BOOK;
+        return nullptr;
+    }
+    if (BookSession::IsPathOpen(path)) {
+        out.message = LangLiteral_MCP_READER_BUSY;
+        return nullptr;
+    }
+    BookInfo info;
+    info.path = path;
+    info.title = TitleFromPath(path.c_str());
+    info.format = DetectFormatByPath(path.c_str());
+    auto session = std::make_unique<BookSession>();
+    session->SetFont(ReaderMetricFont());
+    session->SetViewport(DISPLAY_WIDTH - 64, DISPLAY_HEIGHT - 120);
+    if (!session->Open(info)) {
+        out.message = LangLiteral_MCP_READER_OPEN_FAILED;
+        return nullptr;
+    }
+    out.title = session->Title();
+    if (!session->BookmarkStore().Error().empty()) {
+        out.message = session->BookmarkStore().Error();
+        session->DiscardCloseProgress();
+        session->Close();
+        return nullptr;
+    }
+    return session;
+}
+
+static void CloseReadOnly(std::unique_ptr<BookSession>& session) {
+    session->DiscardCloseProgress();
+    session->Close();
+}
+
+// 存檔沿用閱讀設定頁的 BookBookmarkSubmit（Storage 執行緒＋SD 存取交易），此處等它完成。
+static void AddBookmarkJob(BookmarkReply& out) {
+    auto session = OpenVoiceBookForBookmark(out);
+    if (!session) {
+        return;
+    }
+    if (session->CurrentPageBookmarkId() != 0) {
+        out.ok = true;
+        out.already = true;
+        CloseReadOnly(session);
+        return;
+    }
+    BookBookmark entry;
+    std::string error;
+    if (!session->CaptureCurrentPageBookmark(entry, error)) {
+        out.message = error;
+        CloseReadOnly(session);
+        return;
+    }
+    const std::string excerpt = Utf8Prefix(entry.excerpt, kBookmarkExcerptChars);
+    auto request = BookBookmarkSubmit(session->BookmarkStore(), std::move(entry), {}, nullptr);
+    CloseReadOnly(session);
+    if (!request) {
+        out.message = LangLiteral_MCP_READER_BOOKMARK_BUSY;
+        return;
+    }
+    for (int i = 0; i < 200 && !request->completed.load(std::memory_order_acquire); ++i) {  // 最多約 10 秒
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    if (!request->completed.load(std::memory_order_acquire)) {
+        ESP_LOGW("McpReader", "bookmark save timed out");
+        out.message = LangLiteral_MCP_READER_BOOKMARK_BUSY;
+        return;
+    }
+    out.ok = request->ok;
+    if (out.ok) {
+        out.excerpts.push_back(excerpt);
+    } else {
+        out.message = request->error;
+    }
+}
+
+static void ListBookmarksJob(BookmarkReply& out) {
+    auto session = OpenVoiceBookForBookmark(out);
+    if (!session) {
+        return;
+    }
+    const auto& entries = session->BookmarkStore().Entries();  // 新到舊
+    out.ok = true;
+    out.total = entries.size();
+    for (size_t i = 0; i < entries.size() && i < kBookmarkReplyMax; ++i) {
+        out.excerpts.push_back(Utf8Prefix(entries[i].excerpt, kBookmarkExcerptChars));
+    }
+    CloseReadOnly(session);
+}
+
+static void AddBookmarkReplyFields(cJSON* json, const BookmarkReply& reply) {
+    cJSON_AddBoolToObject(json, "ok", reply.ok);
+    cJSON_AddStringToObject(json, "source", reply.selected ? "voice_selected" : "recent");
+    if (!reply.title.empty()) {
+        cJSON_AddStringToObject(json, "title", reply.title.c_str());
+    }
+    if (!reply.ok) {
+        cJSON_AddStringToObject(json, "message", reply.message.c_str());
+    }
+}
+
+// ---- 韌體更新：只查不裝。結果在 Network 執行緒回呼，這裡同步等；絕不呼叫 RequestFromUrl。 ----
+static bool CheckFirmwareVersion(FirmwareCheckResult& out) {
+    struct Wait {
+        std::mutex mu;
+        std::condition_variable cv;
+        bool done = false;
+        FirmwareCheckResult result;
+    };
+    auto wait = std::make_shared<Wait>();
+    if (!FirmwareUpdate::GetInstance().RequestVersionCheck({}, [wait](FirmwareCheckResult result) {
+            std::lock_guard<std::mutex> lock(wait->mu);
+            wait->result = std::move(result);
+            wait->done = true;
+            wait->cv.notify_one();
+        })) {
+        return false;
+    }
+    std::unique_lock<std::mutex> lock(wait->mu);
+    if (!wait->cv.wait_for(lock, std::chrono::seconds(20), [&wait] { return wait->done; })) {
+        return false;
+    }
+    out = std::move(wait->result);
+    out.url.clear();  // 下載地址不外流
+    return true;
+}
+
 static cJSON* NewJsonObject() {
     cJSON* json = cJSON_CreateObject();
     if (json == nullptr) {
@@ -584,6 +754,125 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                            cJSON* arr = cJSON_AddArrayToObject(json, "candidates");
                            for (const auto& p : reply.paths) {
                                cJSON_AddItemToArray(arr, cJSON_CreateString(TitleFromPath(p.c_str()).c_str()));
+                           }
+                       }
+                       return json;
+                   });
+
+    // 前光：本板無背光，self.screen.set_brightness 不會註冊，亮度由這支控制。
+    if (Frontlight::GetInstance().initialized()) {
+        server.AddTool(
+            "self.frontlight.set", LangLiteral_MCP_TOOL_FRONTLIGHT_SET,
+            PropertyList({Property("brightness", kPropertyTypeInteger, -1, -1, 100),
+                          Property("warmth", kPropertyTypeInteger, -1, -1, 100),
+                          Property("enabled", kPropertyTypeString, std::string("keep"))}),
+            [](const PropertyList& properties) -> ReturnValue {
+                const std::string enabled = properties["enabled"].value<std::string>();
+                if (enabled != "keep" && enabled != "on" && enabled != "off") {
+                    throw std::invalid_argument("enabled must be on, off or keep");
+                }
+                auto& light = Frontlight::GetInstance();
+                const int warmth = properties["warmth"].value<int>();
+                int brightness = properties["brightness"].value<int>();
+                bool limited = false;
+                if (warmth >= 0) {
+                    light.SetWarmth(static_cast<uint8_t>(warmth));
+                }
+                if (brightness >= 0) {
+                    // 夜間防刺眼：調亮一次最多 +30，調暗不限
+                    constexpr int kMaxRaise = 30;
+                    const int current = light.cct() == FrontlightCct::kOff ? 0 : light.target_brightness();
+                    if (brightness > current + kMaxRaise) {
+                        brightness = current + kMaxRaise;
+                        limited = true;
+                    }
+                    light.SetBrightness(static_cast<uint8_t>(brightness));
+                    if (brightness > 0 && light.cct() == FrontlightCct::kOff && enabled != "off") {
+                        light.SetWarmth(light.warmth());  // 同設定頁：關燈時拉亮度即開燈
+                    }
+                }
+                if (enabled == "on") {
+                    light.SetEnabled(true);
+                } else if (enabled == "off") {
+                    light.SetEnabled(false);
+                }
+                light.SavePreferences();
+                cJSON* json = NewJsonObject();
+                cJSON_AddBoolToObject(json, "enabled", light.cct() != FrontlightCct::kOff);
+                cJSON_AddNumberToObject(json, "brightness", light.target_brightness());
+                cJSON_AddNumberToObject(json, "warmth", light.warmth());
+                cJSON_AddBoolToObject(json, "limited", limited);  // true：調亮幅度被限制在 +30
+                return json;
+            });
+    }
+
+    // 切畫面延後到這輪回覆念完才執行（見 application.cc McpRequestOpenUi）；切離百問會結束對話。
+    if (actions.open_ui) {
+        server.AddTool("self.ui.open", LangLiteral_MCP_TOOL_UI_OPEN,
+                       PropertyList({Property("target", kPropertyTypeString)}),
+                       [open = actions.open_ui](const PropertyList& properties) -> ReturnValue {
+                           const std::string target = properties["target"].value<std::string>();
+                           if (target != "home" && target != "bookshelf" && target != "todo" &&
+                               target != "settings" && target != "assistant") {
+                               throw std::invalid_argument("target must be home, bookshelf, todo, settings or assistant");
+                           }
+                           cJSON* json = NewJsonObject();
+                           cJSON_AddBoolToObject(json, "accepted", open(target));
+                           cJSON_AddStringToObject(json, "target", target.c_str());
+                           cJSON_AddBoolToObject(json, "ends_conversation", target != "assistant");
+                           return json;
+                       });
+    }
+
+    server.AddTool("self.update.check", LangLiteral_MCP_TOOL_UPDATE_CHECK, PropertyList(),
+                   [](const PropertyList&) -> ReturnValue {
+                       FirmwareCheckResult result;
+                       if (!CheckFirmwareVersion(result)) {
+                           throw std::runtime_error("update check busy");
+                       }
+                       cJSON* json = NewJsonObject();
+                       const char* status = result.status == FirmwareCheckStatus::Available ? "available"
+                                            : result.status == FirmwareCheckStatus::Current ? "up_to_date"
+                                            : result.status == FirmwareCheckStatus::Deferred ? "deferred"
+                                                                                             : "failed";
+                       cJSON_AddStringToObject(json, "status", status);
+                       cJSON_AddStringToObject(json, "current_version", result.current.c_str());
+                       if (result.status == FirmwareCheckStatus::Available) {
+                           cJSON_AddStringToObject(json, "new_version", result.version.c_str());
+                       }
+                       return json;
+                   });
+
+    server.AddTool("self.reader.add_bookmark", LangLiteral_MCP_TOOL_READER_ADD_BOOKMARK, PropertyList(),
+                   [](const PropertyList&) -> ReturnValue {
+                       BookmarkReply reply;
+                       if (!RunReaderJob<BookmarkReply>([](BookmarkReply& r) { AddBookmarkJob(r); }, reply)) {
+                           throw std::runtime_error("reader busy");
+                       }
+                       cJSON* json = NewJsonObject();
+                       AddBookmarkReplyFields(json, reply);
+                       if (reply.ok) {
+                           cJSON_AddBoolToObject(json, "already_bookmarked", reply.already);
+                           if (!reply.excerpts.empty()) {
+                               cJSON_AddStringToObject(json, "excerpt", reply.excerpts.front().c_str());
+                           }
+                       }
+                       return json;
+                   });
+
+    server.AddTool("self.reader.list_bookmarks", LangLiteral_MCP_TOOL_READER_LIST_BOOKMARKS, PropertyList(),
+                   [](const PropertyList&) -> ReturnValue {
+                       BookmarkReply reply;
+                       if (!RunReaderJob<BookmarkReply>([](BookmarkReply& r) { ListBookmarksJob(r); }, reply)) {
+                           throw std::runtime_error("reader busy");
+                       }
+                       cJSON* json = NewJsonObject();
+                       AddBookmarkReplyFields(json, reply);
+                       if (reply.ok) {
+                           cJSON_AddNumberToObject(json, "total", static_cast<double>(reply.total));
+                           cJSON* arr = cJSON_AddArrayToObject(json, "bookmarks");
+                           for (const auto& e : reply.excerpts) {
+                               cJSON_AddItemToArray(arr, cJSON_CreateString(e.c_str()));
                            }
                        }
                        return json;

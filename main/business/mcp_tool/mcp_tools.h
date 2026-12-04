@@ -8,6 +8,7 @@ class Board;
 struct McpToolActions {
     std::function<bool()> reboot;                     // 可选重启请求，返回系统是否接纳
     std::function<bool(const std::string&)> upgrade;  // 可选升级请求，返回系统是否接纳
+    std::function<bool(const std::string&)> open_ui;  // 可選：語音切畫面（home/bookshelf/todo/settings/assistant），回傳是否接受
 };
 
 /**

@@ -104,6 +104,10 @@ bool UiOpenApp(UiAppId id) {
     return true;
 }
 
+void UiOpenHome() {
+    ScreenCommon_GoHomeAsync(nullptr);
+}
+
 static void PollApplicationNavigation() {
     if (s_pending_app != UiAppId::None) {
         if (s_pending_origin != lv_screen_active()) {
