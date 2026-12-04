@@ -1545,13 +1545,16 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(MCP_TOOL_GET_SYSTEM_INFORMATION, "Get system information.\n取得系統資訊。") \
     X(MCP_TOOL_REBOOT_THE_SYSTEM, "Reboot the system.\n重新啟動裝置。") \
     X(MCP_TOOL_DOWNLOAD_AND_INSTALL_FIRMWARE_THEN_REBOOT, "Download and install firmware, then reboot.\n下載並安裝韌體，完成後重新啟動。") \
-    X(MCP_TOOL_READER_STATUS, "Get the most recently read e-book: title, chapter and progress.\n查詢最近閱讀的電子書：書名、章節與進度；沒有書時會說明。") \
-    X(MCP_TOOL_READER_READ_PAGE, "Read the current page text of the most recently read e-book aloud. Use advance=true to move to the next page afterwards; when the user says continue / next page, call with advance=true.\n朗讀最近閱讀電子書的目前這一頁原文。advance=true 時念完後翻到下一頁並存進度；使用者說「繼續」「下一頁」「念書」時帶 advance=true，只想重念這頁才用 false。") \
+    X(MCP_TOOL_READER_STATUS, "Get which e-book voice reading uses: the one chosen by open_book, otherwise the most recently read (source=voice_selected/recent), with title, chapter and progress. Tell the user which case it is.\n查詢語音朗讀目前用哪本書：open_book 選的書（source=voice_selected），沒選過則為最近閱讀的書（source=recent），含書名、章節、進度；回覆時講清楚是哪一種。") \
+    X(MCP_TOOL_READER_READ_PAGE, "Read one page of the current e-book aloud, verbatim. direction: stay = read the current page (start reading / read again); next = turn to the next page, then read it (continue / next page); prev = go back one page, then read it (previous page).\n逐字朗讀目前電子書的一頁。direction：stay＝念目前這頁（「念書」「開始念」「再念一次」）；next＝翻到下一頁再念（「繼續」「下一頁」）；prev＝回上一頁再念（「上一頁」）。") \
+    X(MCP_TOOL_READER_LIST_BOOKS, "List e-books in the library (recently read first, at most 20) with progress. Use when the user asks what books there are.\n列出書庫的電子書（最近閱讀優先，最多 20 本）與進度；使用者問「有哪些書」時使用。") \
+    X(MCP_TOOL_READER_OPEN_BOOK, "Choose an e-book by title (fuzzy match) for voice reading; later read_page and status use this book. Returns title and progress only. If the user asked to read a book (e.g. read Romance of the Three Kingdoms), call open_book first, then read_page with direction=stay. If not found, tell the user the candidates.\n依書名選書供語音朗讀（模糊比對），之後 read_page／status 都用這本；只回書名與進度。使用者說「念三國演義」時先 open_book，再 read_page(direction=stay)；找不到時把候選書名告訴使用者。") \
     X(MCP_READER_NO_BOOK, "目前沒有開著的書，請先在閱讀裡打開一本書。") \
     X(MCP_READER_BUSY, "這本書正在閱讀畫面裡開著，請先離開閱讀畫面再叫我念。") \
     X(MCP_READER_OPEN_FAILED, "這本書打不開，請到閱讀裡重新打開看看。") \
     X(MCP_READER_IMAGE_PAGE, "這頁是圖片，沒有文字可以念。") \
     X(MCP_READER_BOOK_END, "這本書已經念完了。") \
+    X(MCP_READER_AT_START, "沒辦法再往前翻了：這是第一頁，或這頁之前的內容要到閱讀畫面往回翻。") \
     X(MCP_ERROR_INVALID_TOOL_ARGUMENTS, "工具引數無效，請檢查請求。Invalid tool arguments.") \
     X(MCP_ERROR_TOOL_EXECUTION_FAILED_PLEASE_RETRY, "工具執行失敗，請重試。Tool execution failed. Please retry.")
 

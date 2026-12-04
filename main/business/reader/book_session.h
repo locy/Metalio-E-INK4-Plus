@@ -378,6 +378,12 @@ public:
     /** @brief 捕获当前页的稳定源位置供换参重排，未打开会话时返回无效锚点 */
     LayoutAnchor CaptureLayoutAnchor() const;
 
+    /**
+     * @brief 旁路讀取（語音朗讀）回到先前擷取的錨點；僅支援開書後的單頁預覽模式。
+     * @return 非預覽模式或錨點類型不符時回 false，呼叫端改用 PrevPage()。
+     */
+    bool SeekPreviewAnchor(const LayoutAnchor& anchor);
+
     /** @brief 查询当前阅读章节是否仍需后台重排 */
     bool LiveRelayoutPending() const {
         return (structure_pending_ && !structure_failed_.load()) || chapter_relayout_pending_;

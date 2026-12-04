@@ -3635,6 +3635,27 @@ bool BookSession::PrevPage() {
     return false;
 }
 
+bool BookSession::SeekPreviewAnchor(const LayoutAnchor& anchor) {
+    if (!open_ || !anchor.valid) {
+        return false;
+    }
+    if (structure_pending_ && live_preview_active_ && !txt_mode_ && !anchor.txt) {
+        navigation_anchor_ = {};
+        if (!PrepareSourcePreview(anchor)) {
+            return false;
+        }
+        source_preview_history_.clear();
+        preview_toc_index_ = -1;
+        return true;
+    }
+    if (txt_mode_ && live_preview_active_ && anchor.txt) {
+        navigation_anchor_ = {};
+        live_preview_hist_.clear();
+        return FillTxtLivePreview(anchor.txt_byte_off, anchor.txt_at_para_start);
+    }
+    return false;
+}
+
 void BookSession::ClearToc() {
     toc_.clear();
 }
