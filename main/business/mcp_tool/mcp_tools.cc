@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -76,6 +77,13 @@ struct VoiceReaderState {
     std::string history_path;           // 下列錨點所屬的書
     std::vector<ReaderAnchor> history;  // 語音「下一頁」之前的錨點，供「上一頁」回退
     std::string saved_key;              // 語音最後存檔那頁的頁首位置；開書時不符代表正文改過進度，history 作廢
+    // 語音游標：記憶體為準。對話中內部 RAM 不足時 app_storage 建不起來，.pos 會寫入失敗（errno=11），
+    // 若只靠 .pos 讀回，連續「下一頁」會一直重念同一頁；游標讓翻頁不依賴存檔成功，寫入延後補做。
+    std::string cursor_path;            // 下列游標所屬的書；空表示沒有游標
+    ReaderAnchor cursor;                // 語音目前念到的頁首
+    std::string cursor_key;             // 游標頁的頁首位置（PageKey）
+    std::string cursor_base_key;        // 設游標時 .pos 的頁首位置；開書時 .pos 兩者皆不符＝正文改過進度，游標作廢
+    bool cursor_pending = false;        // 游標尚未成功送出 .pos 寫入
 };
 static VoiceReaderState s_voice;
 static constexpr const char* kVoiceNvsNs = "voice_reader";
@@ -119,6 +127,33 @@ static std::string PageKey(const BookSession& session, bool txt) {
         }
     }
     return {};
+}
+
+// 開書後套用語音游標，回傳開書當下 .pos 的頁首位置。.pos 已是游標頁則不必移動；
+// .pos 仍是設游標前的舊頁（寫入失敗或尚未落地）就移到游標；其餘代表正文改過進度，游標作廢。
+static std::string ApplyVoiceCursor(BookSession& session, const std::string& path, bool txt) {
+    const std::string pos_key = PageKey(session, txt);
+    ReaderAnchor cursor;
+    {
+        std::lock_guard<std::mutex> lock(s_voice.mu);
+        if (s_voice.cursor_path != path || !s_voice.cursor.valid) {
+            return pos_key;
+        }
+        if (pos_key.empty() || (pos_key != s_voice.cursor_key && pos_key != s_voice.cursor_base_key)) {
+            s_voice.cursor_path.clear();
+            s_voice.cursor = {};
+            s_voice.cursor_pending = false;
+            return pos_key;
+        }
+        if (pos_key == s_voice.cursor_key) {
+            return pos_key;
+        }
+        cursor = s_voice.cursor;
+    }
+    if (!session.SeekPreviewAnchor(cursor)) {
+        ESP_LOGW("McpReader", "voice cursor seek failed; reading saved position");
+    }
+    return pos_key;
 }
 
 struct ReaderSnapshot {
@@ -194,11 +229,14 @@ static void ReadVoiceBook(ReaderDirection dir, bool want_text, ReaderSnapshot& o
         return;
     }
 
+    const bool txt = info.format == BookFormat::kTxt;
+    const std::string pos_key = ApplyVoiceCursor(*session, path, txt);
+
     // 取回這本書的語音回退錨點；正文期間改過進度就作廢，避免跳回過時位置。
     std::vector<ReaderAnchor> history;
     {
         std::lock_guard<std::mutex> lock(s_voice.mu);
-        const std::string key = PageKey(*session, info.format == BookFormat::kTxt);
+        const std::string key = PageKey(*session, txt);
         if (s_voice.history_path != path || key.empty() || key != s_voice.saved_key) {
             s_voice.history.clear();
             s_voice.history_path = path;
@@ -249,20 +287,57 @@ static void ReadVoiceBook(ReaderDirection dir, bool want_text, ReaderSnapshot& o
         }
     }
     out.at_end = !session->HasNextPage();
-    const std::string here = PageKey(*session, info.format == BookFormat::kTxt);
+    const std::string here = PageKey(*session, txt);
+    const ReaderAnchor anchor = session->CaptureLayoutAnchor();
+    // 翻過頁，或 .pos 還停在游標之前（上次寫入失敗）就寫；stay 且已同步則不動 .pos。
+    const bool persist = moved || (!here.empty() && here != pos_key);
     bool saved = false;
-    if (moved) {
+    if (persist) {
         saved = session->PrepareClose();  // 送出新錨點；關閉時不再重複寫入
+        if (!saved) {
+            ESP_LOGW("McpReader", "progress save deferred errno=%d; voice cursor kept in memory", errno);
+        }
     } else {
-        session->DiscardCloseProgress();  // 只讀不翻頁：不改動 .pos
+        session->DiscardCloseProgress();
     }
     session->Close();
-    if (saved) {
+    if (persist && anchor.valid && !here.empty()) {
         std::lock_guard<std::mutex> lock(s_voice.mu);
         if (s_voice.history_path == path) {
             s_voice.history = std::move(history);
             s_voice.saved_key = here;
         }
+        if (s_voice.cursor_path != path) {
+            s_voice.cursor_base_key = pos_key;
+        } else if (saved) {
+            s_voice.cursor_base_key = here;
+        }  // 寫入失敗：base 維持游標建立前的 .pos 頁，讓下次開書認得「.pos 沒被正文改過」
+        s_voice.cursor_path = path;
+        s_voice.cursor = anchor;
+        s_voice.cursor_key = here;
+        s_voice.cursor_pending = !saved;
+    }
+}
+
+void VoiceReaderFlushPending() {
+    {
+        std::lock_guard<std::mutex> lock(s_voice.mu);
+        if (!s_voice.cursor_pending) {
+            return;
+        }
+    }
+    // 對話結束、音訊釋放後內部 RAM 回升，補寫 .pos；失敗就留待下次語音朗讀再寫。
+    if (!TaskExecutor::Schedule(
+            [] {
+                try {
+                    ReaderSnapshot snap;
+                    ReadVoiceBook(ReaderDirection::kStay, false, snap);
+                } catch (const std::bad_alloc&) {
+                    ESP_LOGE("McpReader", "voice progress flush failed result=no_memory");
+                }
+            },
+            TaskDomain::Image)) {
+        ESP_LOGW("McpReader", "voice progress flush not scheduled; retry on next voice read");
     }
 }
 
@@ -516,6 +591,7 @@ static std::unique_ptr<BookSession> OpenVoiceBookForBookmark(BookmarkReply& out)
         out.message = LangLiteral_MCP_READER_OPEN_FAILED;
         return nullptr;
     }
+    ApplyVoiceCursor(*session, path, info.format == BookFormat::kTxt);  // 書籤加在語音念到的那頁
     out.title = session->Title();
     if (!session->BookmarkStore().Error().empty()) {
         out.message = session->BookmarkStore().Error();

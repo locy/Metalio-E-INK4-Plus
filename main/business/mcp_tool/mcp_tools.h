@@ -17,3 +17,9 @@ struct McpToolActions {
  */
 void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                               std::function<void(const std::string&)> send);
+
+/**
+ * @brief 語音朗讀游標若有尚未寫入 .pos 的進度，排到背景補寫；對話結束（音訊已釋放）時呼叫
+ * @note 失敗不重試，留待下次語音朗讀時再寫。
+ */
+void VoiceReaderFlushPending();

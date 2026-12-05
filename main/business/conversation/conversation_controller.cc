@@ -19,6 +19,7 @@
 #include "boards/common/audio/bluetooth/bluetooth_audio.h"
 #include "boards/common/board/board.h"
 #include "business/conversation/chat_cloud.h"
+#include "business/mcp_tool/mcp_tools.h"
 #include "business/conversation/activation_polling.h"
 #include "business/yunxin_binding/yunxin_binding.h"
 #include "sysmgmt/audio/audio_runtime.h"
@@ -495,6 +496,8 @@ void ConversationController::StopSessionOnTask() {
 
     // 须走 SetDeviceState，否则 PowerPolicy 仍停在 Connecting → NetActive 不断网
     SetDeviceState(kDeviceStateIdle);
+    // 音訊已釋放、內部 RAM 回升：補寫對話中因記憶體不足沒存成的朗讀進度
+    VoiceReaderFlushPending();
 }
 
 bool ConversationController::RejectUnactivatedListening() {
