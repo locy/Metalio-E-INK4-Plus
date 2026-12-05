@@ -14,6 +14,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include "mcp_tools.h"
+#include "infra/storage/settings.h"
 #include "sysmgmt/tasks/task_executor.h"
 #include "infra/protocols/mcp/mcp_server.h"
 #include "boards/common/board/board.h"
@@ -65,16 +66,42 @@ enum class ReaderDirection { kStay, kNext, kPrev };
 
 using ReaderAnchor = BookSession::LayoutAnchor;
 
-// 語音選書狀態：process-scoped，重啟即清空。
-// ponytail: 刻意不存 NVS、不跨開機；沒選過書就 fallback 到最近閱讀的書。
+// 語音選書狀態：selected_path 存 NVS（namespace "voice_reader"、key "book"）跨開機，
+// 閱讀進度本來就由 BookSession 寫進各書的 .pos，不另存；history/saved_key 只供「上一頁」回退，重啟清空即可。
+// ponytail: 只在 open_book 換書時寫 flash（翻頁不寫），首次語音存取時才從 NVS 載入，不掛開機流程。
 struct VoiceReaderState {
     std::mutex mu;
+    bool loaded = false;                // selected_path 是否已從 NVS 載入
     std::string selected_path;          // open_book 選中的書；空表示沒選過
     std::string history_path;           // 下列錨點所屬的書
     std::vector<ReaderAnchor> history;  // 語音「下一頁」之前的錨點，供「上一頁」回退
     std::string saved_key;              // 語音最後存檔那頁的頁首位置；開書時不符代表正文改過進度，history 作廢
 };
 static VoiceReaderState s_voice;
+static constexpr const char* kVoiceNvsNs = "voice_reader";
+
+// 呼叫端須持有 s_voice.mu。
+static const std::string& VoiceSelectedPathLocked() {
+    if (!s_voice.loaded) {
+        s_voice.loaded = true;
+        s_voice.selected_path = Settings(kVoiceNvsNs).GetString("book");
+    }
+    return s_voice.selected_path;
+}
+
+static void VoiceSelectBook(const std::string& path) {
+    {
+        std::lock_guard<std::mutex> lock(s_voice.mu);
+        if (VoiceSelectedPathLocked() == path) {
+            return;  // 同一本不重寫 flash
+        }
+        s_voice.selected_path = path;
+    }
+    Settings settings(kVoiceNvsNs, true);
+    if (!settings.SetString("book", path) || !settings.Commit()) {
+        ESP_LOGW("McpReader", "voice book persist failed; selection kept in memory only");
+    }
+}
 static constexpr size_t kVoiceHistoryMax = 48;  // 同正文預覽回退深度
 
 // 頁首內容位置，與 .pos 存的正文錨點同源（TXT：位元組偏移；章節書：首個正文項的章/塊/偏移）。
@@ -138,7 +165,7 @@ static void ReadVoiceBook(ReaderDirection dir, bool want_text, ReaderSnapshot& o
     std::string path;
     {
         std::lock_guard<std::mutex> lock(s_voice.mu);
-        path = s_voice.selected_path;
+        path = VoiceSelectedPathLocked();
     }
     out.selected = !path.empty();
     if (path.empty()) {
@@ -365,8 +392,7 @@ static void OpenBookJob(const std::string& query, LibraryReply& out) {
     }
     if (!out.chosen.empty()) {
         out.chosen_progress_x10 = BookSession::PeekReadingProgressX10(out.chosen.c_str());
-        std::lock_guard<std::mutex> lock(s_voice.mu);
-        s_voice.selected_path = out.chosen;
+        VoiceSelectBook(out.chosen);
         return;
     }
     std::vector<std::pair<int, std::string>> scored;
@@ -465,7 +491,7 @@ static std::unique_ptr<BookSession> OpenVoiceBookForBookmark(BookmarkReply& out)
     std::string path;
     {
         std::lock_guard<std::mutex> lock(s_voice.mu);
-        path = s_voice.selected_path;
+        path = VoiceSelectedPathLocked();
     }
     out.selected = !path.empty();
     if (path.empty()) {
