@@ -1,5 +1,7 @@
 tmp/
 components/*
+!components/audiobook/
+!components/audiobook/**
 !components/esp-ml307/
 !components/esp-ml307/**
 !components/esp-wifi-connect/

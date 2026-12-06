@@ -28,6 +28,7 @@
 #include "business/conversation/vision/camera_vision.h"
 #include "boards/common/storage/SdCardManager.hpp"
 #include "boards/common/storage/sd_directory_page.h"
+#include "business/audiobook/audiobook_service.h"
 #include "business/reader/book_bookmark_jobs.h"
 #include "business/reader/book_home_snapshot.h"
 #include "business/reader/book_library.h"
@@ -787,6 +788,8 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                            return vision.TakePhoto(*camera, properties["question"].value<std::string>());
                        });
     }
+
+    RegisterAudiobookMcpTools();
 
     server.AddTool("self.reader.status", LangLiteral_MCP_TOOL_READER_STATUS, PropertyList(),
                    [](const PropertyList&) -> ReturnValue {
