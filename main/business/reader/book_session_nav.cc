@@ -29,6 +29,7 @@ std::unique_ptr<BookSession> BookSession::CreateNavigationCursor(NavigationKind 
     cursor->ebook_spine_ = ebook_spine_;
     cursor->structure_pending_ = structure_pending_;
     cursor->restored_progress_x10_ = restored_progress_x10_;
+    cursor->restored_chapter_index_ = restored_chapter_index_;
     cursor->preview_toc_index_ = preview_toc_index_;
     cursor->source_preview_anchor_ = source_preview_anchor_;
     cursor->source_preview_next_ = source_preview_next_;

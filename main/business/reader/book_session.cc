@@ -1606,6 +1606,7 @@ void BookSession::Close() {
     structure_pending_ = false;
     structure_failed_.store(false);
     restored_progress_x10_ = 0;
+    restored_chapter_index_ = -1;
     preview_toc_index_ = -1;
     source_preview_anchor_ = {};
     source_preview_next_ = {};
@@ -1855,6 +1856,7 @@ bool BookSession::OpenImpl(const BookInfo& info) {
             Close();
             return false;
         }
+        restored_chapter_index_ = chapter_index_;
     }
     struct stat completed_stat{};
     if (stat(info.path.c_str(), &completed_stat) != 0 ||
@@ -4427,7 +4429,21 @@ const TocEntry* BookSession::TocAt(int index) const {
 
 int BookSession::CurrentTocIndex() const {
     if (structure_pending_) {
-        return preview_toc_index_;
+        // 一般開書／語音翻頁的單頁預覽不經目錄跳轉，preview_toc_index_ 為 -1；
+        // 比照結構完成後的對應規則（見 BuildReadingChapters），由目前 spine 推出所在章。
+        if (preview_toc_index_ >= 0 || txt_mode_ || !live_preview_active_) {
+            return preview_toc_index_;
+        }
+        if (epub_ && !epub_->Toc().empty()) {
+            int index = -1;
+            for (size_t i = 0; i < epub_toc_positions_.size(); ++i) {
+                if (epub_toc_positions_[i].chapter <= source_preview_anchor_.source_chapter) {
+                    index = static_cast<int>(i);
+                }
+            }
+            return index;
+        }
+        return chapter_index_ < static_cast<int>(TocEntries().size()) ? chapter_index_ : -1;
     }
     if (reading_chapters_ && chapter_index_ >= 0 && chapter_index_ < static_cast<int>(reading_chapters_->size())) {
         return (*reading_chapters_)[chapter_index_].toc_index;
@@ -4731,6 +4747,15 @@ int BookSession::ReadingProgressX10() const {
         if (txt_mode_ && info_.file_size) {
             return !live_preview_has_next_ ? 1000 : static_cast<int>(
                 std::min<uint64_t>(999, static_cast<uint64_t>(live_preview_byte_off_) * 1000 / info_.file_size));
+        }
+        if (live_preview_active_ && !live_preview_has_next_) {
+            return 1000;
+        }
+        // 開書還原的位置沿用 .pos 舊值；預覽已移到別章（語音翻頁）或舊值缺失（0）就用 spine 序推估。
+        // ponytail: 結構未掃完沒有各章字數，推估假設各章等長；要精準就等結構掃描或改存 spine 字數
+        if (live_preview_active_ && source_chapter_count_ > 0 &&
+            (chapter_index_ != restored_chapter_index_ || restored_progress_x10_ == 0)) {
+            return std::min(999, chapter_index_ * 1000 / source_chapter_count_);
         }
         return restored_progress_x10_;
     }

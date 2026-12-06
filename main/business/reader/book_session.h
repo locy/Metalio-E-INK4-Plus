@@ -506,6 +506,7 @@ private:
     bool structure_pending_ = false; // 首屏不等待全书结构
     std::atomic<bool> structure_failed_{false}; // 失败后保留预览，不自动反复扫描
     int restored_progress_x10_ = 0; // 全书长度未就绪时保留的旧进度
+    int restored_chapter_index_ = -1; // 開書還原到的章序；預覽移出此章即改用 spine 推估進度
     int preview_toc_index_ = -1; // 仅对已解析的目录目标提供当前章节名
     LayoutAnchor source_preview_anchor_, source_preview_next_;
     std::vector<LayoutAnchor> source_preview_history_; // 结构未就绪时的有界回退历史
