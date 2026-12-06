@@ -22,7 +22,26 @@ struct BookEntry {
     std::string path;                 // 完整路徑
     bool folder = false;
     std::vector<std::string> tracks;  // 章節檔名（資料夾內）；單檔書為該檔名
+    std::string cover;                // 封面圖完整路徑（.jpg／.png），沒有則為空
 };
+
+/**
+ * @brief 在同一層檔名清單中找封面：資料夾書找 cover.jpg／cover.png；單檔書找同檔名 stem 的 .jpg／.png
+ * @return 清單中的實際檔名（保留原大小寫），找不到回空字串；jpg 優先於 png
+ */
+std::string FindCoverName(const std::string& stem, bool folder, const std::vector<std::string>& names);
+
+/** @brief 封面快取（SD sidecar）對應的來源檔版本；來源檔大小或修改時間變了就視為過期 */
+struct CoverKey {
+    uint32_t size = 0;
+    uint32_t mtime = 0;
+};
+
+/** @brief 快取檔：16 位元組檔頭（"ACV1"、寬、高、來源大小、來源 mtime）＋ L8 像素 */
+std::vector<uint8_t> EncodeCover(uint16_t w, uint16_t h, const CoverKey& key, const uint8_t* pixels);
+
+/** @brief 驗證快取檔長度、版本與來源版本，通過才回 true 並給出像素位置 */
+bool ParseCover(const uint8_t* data, size_t len, const CoverKey& key, uint16_t& w, uint16_t& h, const uint8_t*& pixels);
 
 /** @brief 書與章節依自然排序，套用每本 256 軌、總 512 軌、64 本上限；放不下的書整本略過 */
 void ApplyLimits(std::vector<BookEntry>& books);

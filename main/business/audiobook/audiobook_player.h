@@ -19,6 +19,8 @@ struct Status {
     bool playing = false;       // 想要播放（含開檔、等音訊通道）
     std::string title;          // 書名
     std::string path;           // 書的完整路徑，比對用
+    std::string cover;          // 封面圖路徑，沒有為空
+    bool folder = false;
     int track = 0;              // 目前章節檔，0 起算
     int track_count = 0;
     std::string track_name;     // 章節檔名

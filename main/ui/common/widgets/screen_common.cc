@@ -11,6 +11,7 @@
 #include "assets/lang_config.h"
 #include "assets/lang_screen.h"
 #include "boards/common/board/board.h"
+#include "business/audiobook/audiobook_player.h"
 #include "ui/common/runtime/screen_common_nav.h"
 #include "ui/common/widgets/screen_common_priv.h"
 #include "ui/common/widgets/screen_frontlight.h"
@@ -112,6 +113,15 @@ lv_coord_t ScreenStatusBarHeight() {
     return (font != nullptr ? font->line_height : 30) + kStatusPadV * 2;
 }
 
+// 有聲書進行中（播放中，或暫停但有進度）才顯示耳機圖示
+static void UpdateAudiobookIcon(lv_obj_t* label) {
+    const auto status = Audiobook::GetStatus();
+    const bool show = status.playing || (status.loaded && status.pos_ms > 0);
+    if (show == !lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) return;
+    if (show) lv_obj_clear_flag(label, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+}
+
 EpdStatusBar ScreenCreateStatusBar(lv_obj_t* scr) {
     EpdStatusBar out;
 
@@ -180,6 +190,22 @@ EpdStatusBar ScreenCreateStatusBar(lv_obj_t* scr) {
     lv_obj_set_flex_align(right_icons, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(right_icons, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_clear_flag(right_icons, LV_OBJ_FLAG_SCROLLABLE);
+
+    // 有聲書圖示：播放或暫停中才顯示，點了回到播放頁；每秒查狀態，沒變就不動（不觸發墨水屏刷新）
+    lv_obj_t* audiobook_label = lv_label_create(right_icons);
+    lv_label_set_text(audiobook_label, FONT_AWESOME_HEADPHONES);
+    lv_obj_set_style_text_font(audiobook_label, &font_awesome_30_1, 0);
+    lv_obj_set_style_text_color(audiobook_label, UiColorForeground(), 0);
+    lv_obj_add_flag(audiobook_label, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(audiobook_label, 12);
+    HapticAttachClick(audiobook_label);
+    lv_obj_add_event_cb(audiobook_label, [](lv_event_t*) { ScreenOpenAudiobook(); }, LV_EVENT_CLICKED, nullptr);
+    UpdateAudiobookIcon(audiobook_label);
+    lv_timer_t* audiobook_timer =
+        lv_timer_create([](lv_timer_t* t) { UpdateAudiobookIcon(static_cast<lv_obj_t*>(lv_timer_get_user_data(t))); },
+                        1000, audiobook_label);
+    lv_obj_add_event_cb(audiobook_label, [](lv_event_t* e) { lv_timer_delete(static_cast<lv_timer_t*>(lv_event_get_user_data(e))); },
+                        LV_EVENT_DELETE, audiobook_timer);
 
     out.mute_label = lv_label_create(right_icons);
     lv_label_set_text(out.mute_label, "");

@@ -514,6 +514,8 @@ private:
             s.loaded = true;
             s.title = book_->title;
             s.path = book_->path;
+            s.cover = book_->cover;
+            s.folder = book_->folder;
             s.track = static_cast<int>(progress_.track);
             s.track_count = static_cast<int>(book_->tracks.size());
             s.track_name = book_->tracks[progress_.track];
@@ -564,6 +566,7 @@ void EnsureTask() {
 
 std::vector<BookEntry> ScanLibrary(std::string& error) {
     std::vector<BookEntry> books;
+    std::vector<std::string> root_files;  // 根目錄檔名，給單檔書配同名封面
     error.clear();
     SdAccessTransaction access;
     if (!access) {
@@ -584,23 +587,36 @@ std::vector<BookEntry> ScanLibrary(std::string& error) {
             book.folder = true;
             book.title = name;
             if (DIR* sub = opendir(book.path.c_str())) {
+                std::vector<std::string> cover_names;
                 while (dirent* t = readdir(sub)) {
+                    if (t->d_type != DT_DIR && (strcasecmp(t->d_name, "cover.jpg") == 0 ||
+                                                strcasecmp(t->d_name, "cover.png") == 0)) {
+                        cover_names.emplace_back(t->d_name);
+                    }
                     // 先收到上限的兩倍就停，避免巨量資料夾拖慢；排序截斷交給 ApplyLimits
                     if (t->d_type != DT_DIR && audiobook::IsAudioFile(t->d_name)) book.tracks.emplace_back(t->d_name);
                     if (book.tracks.size() >= audiobook::kMaxTracksPerBook * 2) break;
                 }
                 closedir(sub);
+                const std::string cover = audiobook::FindCoverName("", true, cover_names);
+                if (!cover.empty()) book.cover = book.path + "/" + cover;
             }
         } else if (audiobook::IsAudioFile(name)) {
             book.title = name.substr(0, name.size() - 4);
             book.tracks.push_back(name);
         } else {
+            if (e->d_type != DT_DIR) root_files.push_back(name);  // 可能是封面圖
             continue;
         }
         books.push_back(std::move(book));
         if (books.size() >= audiobook::kMaxBooks * 4) break;
     }
     closedir(dir);
+    for (auto& b : books) {
+        if (b.folder) continue;
+        const std::string cover = audiobook::FindCoverName(b.title, false, root_files);
+        if (!cover.empty()) b.cover = std::string(kRoot) + "/" + cover;
+    }
     audiobook::ApplyLimits(books);
     return books;
 }

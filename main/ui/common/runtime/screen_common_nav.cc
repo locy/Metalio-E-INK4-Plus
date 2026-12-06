@@ -30,6 +30,12 @@ void ScreenOpenNetworkSettings() {
     }
 }
 
+void ScreenOpenAudiobook() {
+    if (s_navigation.open_audiobook != nullptr) {
+        s_navigation.open_audiobook();
+    }
+}
+
 static bool ScreenCommon_on_home = true;
 static ScreenFactory ScreenCommon_back_stack[kMaxBack] = {};
 static int ScreenCommon_back_depth = 0;

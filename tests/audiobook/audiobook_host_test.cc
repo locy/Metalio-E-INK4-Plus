@@ -98,6 +98,29 @@ int main(int argc, char** argv) {
     assert(!NextScreenOff(true, true, true) && !NextScreenOff(true, false, true));
     assert(NextScreenOff(true, true, false) && !NextScreenOff(true, false, false) && !NextScreenOff(false, true, false));
 
+    // 封面配對：資料夾書認 cover.jpg／png（不分大小寫、jpg 優先），單檔書認同檔名 stem
+    {
+        assert(FindCoverName("", true, {"01.mp3", "Cover.PNG"}) == "Cover.PNG");
+        assert(FindCoverName("", true, {"cover.png", "cover.jpg"}) == "cover.jpg");
+        assert(FindCoverName("", true, {"01.mp3", "front.jpg"}).empty());
+        assert(FindCoverName("我的書", false, {"我的書.m4b", "我的書.PNG", "別本.jpg"}) == "我的書.PNG");
+        assert(FindCoverName("我的書", false, {"cover.jpg", "我的書2.jpg"}).empty());
+        assert(FindCoverName("a", false, {".a.jpg"}).empty());
+    }
+    // 封面快取檔：來源大小／mtime 任一不同就失效，長度或魔數不對也失效
+    {
+        const uint8_t px[6] = {1, 2, 3, 4, 5, 6};
+        const CoverKey key{12345, 1700000000};
+        auto blob = EncodeCover(3, 2, key, px);
+        uint16_t w = 0, h = 0;
+        const uint8_t* out = nullptr;
+        assert(ParseCover(blob.data(), blob.size(), key, w, h, out) && w == 3 && h == 2 && out[5] == 6);
+        assert(!ParseCover(blob.data(), blob.size(), CoverKey{12346, 1700000000}, w, h, out));
+        assert(!ParseCover(blob.data(), blob.size(), CoverKey{12345, 1700000001}, w, h, out));
+        assert(!ParseCover(blob.data(), blob.size() - 1, key, w, h, out));
+        blob[0] = 'X';
+        assert(!ParseCover(blob.data(), blob.size(), key, w, h, out));
+    }
     assert(NaturalLess("第2章", "第10章") && !NaturalLess("第10章", "第2章"));
     assert(NaturalLess("a02", "a3") && NaturalLess("A1", "b1"));
 

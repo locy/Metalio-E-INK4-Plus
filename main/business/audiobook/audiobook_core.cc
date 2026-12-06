@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <strings.h>
 
 namespace audiobook {
@@ -150,6 +151,47 @@ void Resampler::Push(const int16_t* in, size_t frames, std::vector<int16_t>& out
             prev_ = cur;
         }
     }
+}
+
+}  // namespace audiobook
+
+namespace audiobook {
+
+static bool EqualsNoCase(const std::string& a, const std::string& b) {
+    return a.size() == b.size() && strcasecmp(a.c_str(), b.c_str()) == 0;
+}
+
+std::string FindCoverName(const std::string& stem, bool folder, const std::vector<std::string>& names) {
+    for (const char* ext : {".jpg", ".png"}) {
+        const std::string want = (folder ? std::string("cover") : stem) + ext;
+        for (const auto& n : names) {
+            if (n[0] != '.' && EqualsNoCase(n, want)) return n;
+        }
+    }
+    return {};
+}
+
+static void Put32(std::vector<uint8_t>& v, uint32_t x) {
+    for (int i = 0; i < 4; ++i) v.push_back(uint8_t(x >> (8 * i)));
+}
+static uint32_t Get32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (uint32_t(p[3]) << 24); }
+
+std::vector<uint8_t> EncodeCover(uint16_t w, uint16_t h, const CoverKey& key, const uint8_t* pixels) {
+    std::vector<uint8_t> v = {'A', 'C', 'V', '1', uint8_t(w), uint8_t(w >> 8), uint8_t(h), uint8_t(h >> 8)};
+    Put32(v, key.size);
+    Put32(v, key.mtime);
+    v.insert(v.end(), pixels, pixels + size_t(w) * h);
+    return v;
+}
+
+bool ParseCover(const uint8_t* data, size_t len, const CoverKey& key, uint16_t& w, uint16_t& h, const uint8_t*& pixels) {
+    if (len < 16 || memcmp(data, "ACV1", 4) != 0) return false;
+    w = uint16_t(data[4] | (data[5] << 8));
+    h = uint16_t(data[6] | (data[7] << 8));
+    if (w == 0 || h == 0 || w > 1024 || h > 1024 || len != 16 + size_t(w) * h) return false;
+    if (Get32(data + 8) != key.size || Get32(data + 12) != key.mtime) return false;
+    pixels = data + 16;
+    return true;
 }
 
 }  // namespace audiobook

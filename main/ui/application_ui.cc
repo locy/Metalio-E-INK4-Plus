@@ -145,10 +145,15 @@ static bool IsPageWaveVisible() {
     return ConversationPresentation::IsPttWaveVisible() || WorkBuddyScreen::IsPttWaveVisible();
 }
 
+static void OpenAudiobookPlayer() {
+    ScreenNavigateTo(AudiobookScreen::CreatePlayer);
+}
+
 void UiInitializeApplications() {
     DisplayUiConfigure({CreateStartupPage, BookScreen::PreparePowerOff, IsPageWaveVisible});
     ScreenConfigureNavigation({HomeScreen::Create, ReleaseReaderForSystemHome,
-                               StandbyPresentation::IsActive, OpenNetworkSettings, PollApplicationNavigation});
+                               StandbyPresentation::IsActive, OpenNetworkSettings, PollApplicationNavigation,
+                               OpenAudiobookPlayer});
 }
 
 

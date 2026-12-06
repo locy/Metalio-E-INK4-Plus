@@ -7,9 +7,12 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <utility>
 #include <vector>
 #include "boards/common/display/frontlight.h"
+#include "business/audiobook/audiobook_cover.h"
 #include "business/audiobook/audiobook_player.h"
+#include "ui/common/drawing/rendering/epd_content_policy.h"
 #include "sysmgmt/tasks/task_executor.h"
 #include "ui/common/drawing/font/ui_fonts.h"
 #include "ui/common/drawing/ui_theme.h"
@@ -26,7 +29,11 @@
 // ponytail: 介面文字依簡報固定繁體中文，未進語系表；要多語系時再搬到 lang_home.cc
 namespace {
 
-constexpr int kRowsPerPage = 8;
+constexpr int kListRows = 8;      // 清單檢視每頁書數
+constexpr int kGridCols = 3;      // 縮圖檢視 3 欄 × 3 列
+constexpr int kGridRows = 3;
+constexpr int kThumbBox = 120;    // 縮圖封面方框；快取以此尺寸為單位
+constexpr int kCoverBox = 200;    // 播放頁大封面方框
 constexpr int kPad = 16;
 constexpr int kButtonH = 72;
 
@@ -35,6 +42,16 @@ std::vector<audiobook::BookEntry> s_books;    // 最近一次掃描結果
 std::string s_scan_error;
 bool s_scanned = false;
 int s_list_page = 0;
+bool s_grid = false;              // 書庫檢視：縮圖／清單（偏好存在 SD，第一次掃描時讀入）
+bool s_pref_loaded = false;
+uint32_t s_thumb_token = 0;       // 縮圖載入代次，換頁／換檢視就作廢在途結果
+std::vector<lv_obj_t*> s_thumb_boxes;                     // 目前頁各書的縮圖方框（與頁內順序對應）
+std::vector<std::unique_ptr<RasterImage>> s_thumb_images; // 縮圖像素；須活得比 lv_image 久
+lv_obj_t* s_view_btn = nullptr;
+lv_obj_t* s_cover_box = nullptr;  // 播放頁封面
+lv_obj_t* s_cover_title = nullptr;
+std::unique_ptr<RasterImage> s_cover_image;
+std::string s_cover_for;          // 已請求封面的書路徑，避免重複載入
 
 lv_obj_t* s_list = nullptr;       // 書庫清單容器
 lv_obj_t* s_pager = nullptr;      // 頁碼
@@ -111,7 +128,8 @@ std::string Clock(uint64_t ms) {
 
 // ── 書庫清單頁 ─────────────────────────────────────────
 
-int PageCount() { return std::max<int>(1, (int(s_books.size()) + kRowsPerPage - 1) / kRowsPerPage); }
+int PerPage() { return s_grid ? kGridCols * kGridRows : kListRows; }
+int PageCount() { return std::max<int>(1, (int(s_books.size()) + PerPage() - 1) / PerPage()); }
 
 void OpenBook(lv_event_t* e) {
     const size_t index = reinterpret_cast<uintptr_t>(lv_event_get_user_data(e));
@@ -122,9 +140,123 @@ void OpenBook(lv_event_t* e) {
     ScreenNavigateTo(AudiobookScreen::CreatePlayer);
 }
 
+std::string BookCaption(const audiobook::BookEntry& book, const Audiobook::Status& status) {
+    std::string text = book.title;
+    if (status.loaded && status.path == book.path) text = (status.playing ? "【播放中】" : "【暫停】") + text;
+    if (book.folder) text += "（" + std::to_string(book.tracks.size()) + " 檔）";
+    return text;
+}
+
+// 沒有封面時畫「書名封面」：方框加書名；有封面時載入後覆蓋在上面
+lv_obj_t* NewCoverBox(lv_obj_t* parent, int size, const char* title, const lv_font_t* font) {
+    auto* box = lv_obj_create(parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, size, size);
+    lv_obj_set_style_border_color(box, UiColorForeground(), 0);
+    lv_obj_set_style_border_width(box, 2, 0);
+    lv_obj_set_style_radius(box, 6, 0);
+    lv_obj_set_style_pad_all(box, 8, 0);
+    lv_obj_remove_flag(box, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+    auto* label = lv_label_create(box);
+    lv_label_set_text(label, title);
+    lv_obj_set_width(label, size - 20);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(label, size - 20);
+    lv_obj_set_style_text_font(label, font, 0);
+    lv_obj_set_style_text_color(label, UiColorForeground(), 0);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(label);
+    return box;
+}
+
+// 把封面像素放進方框（蓋掉書名）；像素由呼叫端持有
+void ShowCover(lv_obj_t* box, RasterImage& image) {
+    if (!box || !lv_obj_is_valid(box) || image.empty()) return;
+    image.BindDsc();
+    auto* label = lv_obj_get_child(box, 0);
+    if (label) lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+    auto* img = lv_image_create(box);
+    lv_image_set_src(img, &image.dsc);
+    EpdSetContentRole(img, EpdContentRole::Cover);
+    lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_center(img);
+}
+
+struct ThumbResult {
+    uint32_t generation;
+    uint32_t token;
+    std::vector<std::pair<size_t, std::unique_ptr<RasterImage>>> images;  // 頁內索引 → 像素
+};
+
+void ApplyThumbs(void* data) {
+    std::unique_ptr<ThumbResult> result(static_cast<ThumbResult*>(data));
+    if (!s_page.IsCurrent(result->generation) || result->token != s_thumb_token) return;
+    // 一次放完整頁，墨水屏只刷新一次
+    for (auto& [index, image] : result->images) {
+        if (index >= s_thumb_boxes.size()) continue;
+        ShowCover(s_thumb_boxes[index], *image);
+        s_thumb_images.push_back(std::move(image));
+    }
+}
+
+// 背景解碼本頁有封面的書（解過的走 SD 快取）；整頁完成才回報一次
+void StartThumbLoad(size_t first) {
+    std::vector<std::pair<size_t, audiobook::BookEntry>> todo;
+    for (size_t i = first; i < std::min(s_books.size(), first + size_t(PerPage())); ++i) {
+        if (!s_books[i].cover.empty()) todo.emplace_back(i - first, s_books[i]);
+    }
+    if (todo.empty()) return;
+    const uint32_t generation = s_page.Generation();
+    const uint32_t token = s_thumb_token;
+    TaskExecutor::Schedule(
+        [generation, token, todo = std::move(todo)] {
+            auto* result = new (std::nothrow) ThumbResult{generation, token, {}};
+            if (!result) return;
+            for (const auto& [index, book] : todo) {
+                if (token != s_thumb_token) break;  // 換頁了，不用再解
+                auto image = std::make_unique<RasterImage>();
+                if (Audiobook::LoadCover(book, kThumbBox, *image)) result->images.emplace_back(index, std::move(image));
+            }
+            if (!ScreenLvAsync(ApplyThumbs, result)) delete result;
+        },
+        TaskDomain::Image);
+}
+
+void BuildGrid(int width) {
+    const auto status = Audiobook::GetStatus();
+    const int cell_w = (width - (kGridCols - 1) * 8) / kGridCols;
+    const int cell_h = (lv_obj_get_height(s_list) - (kGridRows - 1) * 8) / kGridRows;
+    const size_t first = size_t(s_list_page) * PerPage();
+    for (size_t i = first; i < std::min(s_books.size(), first + size_t(PerPage())); ++i) {
+        const auto& book = s_books[i];
+        const int slot = int(i - first);
+        auto* cell = lv_obj_create(s_list);
+        lv_obj_remove_style_all(cell);
+        lv_obj_set_pos(cell, (slot % kGridCols) * (cell_w + 8), (slot / kGridCols) * (cell_h + 8));
+        lv_obj_set_size(cell, cell_w, cell_h);
+        lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(cell, LV_OBJ_FLAG_CLICKABLE);
+        HapticAttachClick(cell);
+        lv_obj_add_event_cb(cell, OpenBook, LV_EVENT_CLICKED, reinterpret_cast<void*>(uintptr_t(i)));
+        auto* box = NewCoverBox(cell, kThumbBox, book.title.c_str(), UiFont());
+        lv_obj_set_x(box, (cell_w - kThumbBox) / 2);
+        s_thumb_boxes.push_back(box);
+        auto* caption = lv_label_create(cell);
+        lv_label_set_text(caption, BookCaption(book, status).c_str());
+        lv_obj_set_pos(caption, 0, kThumbBox + 4);
+        ScreenFitLabel(caption, cell_w, cell_h - kThumbBox - 4);
+        lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_remove_flag(caption, LV_OBJ_FLAG_CLICKABLE);
+    }
+    StartThumbLoad(first);
+}
+
 void RebuildList() {
     if (!s_list) return;
+    ++s_thumb_token;  // 作廢在途縮圖
     lv_obj_clean(s_list);
+    s_thumb_boxes.clear();
+    s_thumb_images.clear();  // 方框已刪，像素可釋放
     const int width = LV_HOR_RES - kPad * 2;
     if (!s_scanned || s_books.empty()) {
         std::string text = !s_scanned ? "讀取書庫中…" : s_scan_error.empty() ? "書庫沒有書" : s_scan_error;
@@ -138,16 +270,16 @@ void RebuildList() {
         ScreenFitLabel(hint, width, kButtonH * 6);
     } else {
         s_list_page = std::min(s_list_page, PageCount() - 1);
-        const auto status = Audiobook::GetStatus();
-        const int row_h = (lv_obj_get_height(s_list) - (kRowsPerPage - 1) * 8) / kRowsPerPage;
-        const size_t first = size_t(s_list_page) * kRowsPerPage;
-        for (size_t i = first; i < std::min(s_books.size(), first + kRowsPerPage); ++i) {
-            const auto& book = s_books[i];
-            std::string text = book.title;
-            if (status.loaded && status.path == book.path) text = (status.playing ? "【播放中】" : "【暫停】") + text;
-            if (book.folder) text += "（" + std::to_string(book.tracks.size()) + " 檔）";
-            Button(s_list, text.c_str(), 0, int(i - first) * (row_h + 8), width, row_h, OpenBook,
-                   reinterpret_cast<void*>(uintptr_t(i)));
+        if (s_grid) {
+            BuildGrid(width);
+        } else {
+            const auto status = Audiobook::GetStatus();
+            const int row_h = (lv_obj_get_height(s_list) - (kListRows - 1) * 8) / kListRows;
+            const size_t first = size_t(s_list_page) * kListRows;
+            for (size_t i = first; i < std::min(s_books.size(), first + kListRows); ++i) {
+                Button(s_list, BookCaption(s_books[i], status).c_str(), 0, int(i - first) * (row_h + 8), width, row_h,
+                       OpenBook, reinterpret_cast<void*>(uintptr_t(i)));
+            }
         }
     }
     if (s_pager) {
@@ -168,6 +300,8 @@ struct ScanResult {
     uint32_t generation;
     std::vector<audiobook::BookEntry> books;
     std::string error;
+    bool grid_loaded = false;  // 本次有讀檢視偏好
+    bool grid = false;
 };
 
 void ApplyScan(void* data) {
@@ -176,16 +310,26 @@ void ApplyScan(void* data) {
     s_books = std::move(result->books);
     s_scan_error = std::move(result->error);
     s_scanned = true;
+    if (result->grid_loaded) {
+        s_pref_loaded = true;
+        s_grid = result->grid;
+        if (s_view_btn) SetButtonText(s_view_btn, s_grid ? "清單" : "縮圖");
+    }
     RebuildList();
 }
 
 void StartScan() {
     const uint32_t generation = s_page.Generation();
+    const bool have_pref = s_pref_loaded;
     const bool queued = TaskExecutor::Schedule(
-        [generation] {
+        [generation, have_pref] {
             auto* result = new (std::nothrow) ScanResult{generation, {}, {}};
             if (!result) return;
             result->books = Audiobook::ScanLibrary(result->error);
+            if (!have_pref) {
+                result->grid_loaded = true;
+                result->grid = Audiobook::LoadGridPref();
+            }
             if (!ScreenLvAsync(ApplyScan, result)) delete result;
         },
         TaskDomain::Storage);
@@ -204,6 +348,38 @@ bool LibraryPageKey(const char* key, bool /*long_press*/) {
 }
 
 // ── 播放頁 ────────────────────────────────────────────
+
+struct CoverResult {
+    uint32_t generation;
+    std::string path;
+    std::unique_ptr<RasterImage> image;
+};
+
+void ApplyCover(void* data) {
+    std::unique_ptr<CoverResult> result(static_cast<CoverResult*>(data));
+    if (!s_page.IsCurrent(result->generation) || result->path != s_cover_for || !result->image) return;
+    s_cover_image = std::move(result->image);
+    ShowCover(s_cover_box, *s_cover_image);
+}
+
+// 播放頁封面：背景載入（有快取就讀快取），載入前先顯示書名封面
+void StartCoverLoad(const Audiobook::Status& s) {
+    s_cover_for = s.path;
+    audiobook::BookEntry book;
+    book.title = s.title;
+    book.path = s.path;
+    book.folder = s.folder;
+    book.cover = s.cover;
+    const uint32_t generation = s_page.Generation();
+    TaskExecutor::Schedule(
+        [generation, book = std::move(book)] {
+            auto* result = new (std::nothrow) CoverResult{generation, book.path, std::make_unique<RasterImage>()};
+            if (!result) return;
+            if (!Audiobook::LoadCover(book, kCoverBox, *result->image)) result->image.reset();
+            if (!ScreenLvAsync(ApplyCover, result)) delete result;
+        },
+        TaskDomain::Image);
+}
 
 void RefreshPlayer() {
     if (!s_title || s_screen_off) return;  // 遮罩期間不更新，避免底下時間每秒觸發墨水屏刷新
@@ -225,6 +401,8 @@ void RefreshPlayer() {
     if (shown == s_shown) return;
     s_shown = shown;
     lv_label_set_text(s_title, s.loaded ? s.title.c_str() : "尚未選書");
+    if (s_cover_title) lv_label_set_text(s_cover_title, s.title.c_str());
+    if (s.loaded && !s.cover.empty() && s.path != s_cover_for) StartCoverLoad(s);
     lv_label_set_text(s_chapter, chapter.c_str());
     lv_label_set_text(s_time, time.c_str());
     lv_label_set_text(s_error, s.error.c_str());
@@ -309,6 +487,12 @@ void ApplyScreenOff(void*) {
 
 void ResetPointers() {
     s_list = s_pager = s_title = s_chapter = s_bar = s_time = s_play = s_error = nullptr;
+    s_view_btn = s_cover_box = s_cover_title = nullptr;
+    s_thumb_boxes.clear();
+    s_thumb_images.clear();
+    s_cover_image.reset();
+    s_cover_for.clear();
+    ++s_thumb_token;
     s_shown.clear();
 }
 
@@ -328,6 +512,13 @@ lv_obj_t* AudiobookScreen::Create() {
     auto* screen = NewScreen();
     const int top = ScreenStatusBarHeight() + 8;
     Label(screen, "有聲書", top, 48, UiFont(UiFontRole::TitleEmphasis));
+    s_view_btn = Button(screen, s_grid ? "清單" : "縮圖", LV_HOR_RES - kPad - 112, top, 112, 48, [](lv_event_t*) {
+        s_grid = !s_grid;
+        SetButtonText(s_view_btn, s_grid ? "清單" : "縮圖");
+        s_list_page = 0;
+        RebuildList();
+        TaskExecutor::Schedule([grid = s_grid] { Audiobook::SaveGridPref(grid); }, TaskDomain::Storage);
+    });
     const int footer_y = LV_VER_RES - kButtonH - kPad;
     s_list = lv_obj_create(screen);
     lv_obj_remove_style_all(s_list);
@@ -369,16 +560,20 @@ lv_obj_t* AudiobookScreen::Create() {
 lv_obj_t* AudiobookScreen::CreatePlayer() {
     PowerKey_SetInterceptor(HandlePowerKey);
     auto* screen = NewScreen();
-    const int top = ScreenStatusBarHeight() + 16;
+    const int top = ScreenStatusBarHeight() + 12;
     const int width = LV_HOR_RES - kPad * 2;
-    s_title = Label(screen, "", top, 120, UiFont(UiFontRole::LargeEmphasis));
-    lv_obj_set_height(s_title, 120);
+    // 大封面；沒有封面（或尚未載入）時就是書名封面
+    s_cover_box = NewCoverBox(screen, kCoverBox, "", UiFont(UiFontRole::LargeEmphasis));
+    lv_obj_set_pos(s_cover_box, (LV_HOR_RES - kCoverBox) / 2, top);
+    s_cover_title = lv_obj_get_child(s_cover_box, 0);
+    s_title = Label(screen, "", top + kCoverBox + 8, 64, UiFont(UiFontRole::LargeEmphasis));
+    lv_obj_set_height(s_title, 64);
     lv_label_set_long_mode(s_title, LV_LABEL_LONG_DOT);
-    s_chapter = Label(screen, "", top + 140, 110);
-    lv_obj_set_height(s_chapter, 110);
+    s_chapter = Label(screen, "", top + kCoverBox + 76, 64);
+    lv_obj_set_height(s_chapter, 64);
     lv_label_set_long_mode(s_chapter, LV_LABEL_LONG_DOT);
 
-    const int bar_y = top + 280;
+    const int bar_y = top + kCoverBox + 148;
     s_bar = lv_bar_create(screen);
     lv_obj_set_pos(s_bar, kPad, bar_y);
     lv_obj_set_size(s_bar, width, 24);
@@ -393,7 +588,7 @@ lv_obj_t* AudiobookScreen::CreatePlayer() {
     s_time = Label(screen, "", bar_y + 36, 48);
 
     const int third = (width - 16) / 3;
-    const int row1 = bar_y + 110;
+    const int row1 = bar_y + 90;
     const int row2 = row1 + kButtonH + 16;
     Button(screen, "倒退 15 秒", kPad, row1, third, kButtonH, [](lv_event_t*) { Audiobook::Seek(-15); });
     s_play = Button(screen, "播放", kPad + third + 8, row1, third, kButtonH, OnPlay);
@@ -401,8 +596,8 @@ lv_obj_t* AudiobookScreen::CreatePlayer() {
     Button(screen, "上一章", kPad, row2, third, kButtonH, [](lv_event_t*) { Audiobook::Chapter(-1); });
     Button(screen, "從頭播放", kPad + third + 8, row2, third, kButtonH, OnRestart);
     Button(screen, "下一章", kPad + (third + 8) * 2, row2, third, kButtonH, [](lv_event_t*) { Audiobook::Chapter(1); });
-    s_error = Label(screen, "", row2 + kButtonH + 24, 96);
-    lv_obj_set_height(s_error, 96);
+    s_error = Label(screen, "", row2 + kButtonH + 12, 56);
+    lv_obj_set_height(s_error, 56);
 
     lv_obj_add_event_cb(screen, [](lv_event_t* e) {
         if (lv_event_get_target(e) == lv_event_get_current_target(e)) ResetPointers();

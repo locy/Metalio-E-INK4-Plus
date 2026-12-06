@@ -26,6 +26,7 @@ struct ScreenNavigationConfig {
     bool (*is_standby)() = nullptr; // 待机状态查询，不暴露页面对象
     void (*open_network)() = nullptr; // 状态栏网络操作入口
     void (*poll_navigation)() = nullptr; // 应用装配提供的延后导航入口
+    void (*open_audiobook)() = nullptr; // 状态栏有声书图标入口：回到播放页
 };
 
 /** @brief 在系统启动创建页面前绑定应用导航入口。 */
@@ -33,6 +34,9 @@ void ScreenConfigureNavigation(const ScreenNavigationConfig& config);
 
 /** @brief 经应用入口处理状态栏网络操作。 */
 void ScreenOpenNetworkSettings();
+
+/** @brief 经应用入口从状态栏有声书图标回到播放页。 */
+void ScreenOpenAudiobook();
 
 /** @brief 替换加载新屏 */
 void ScreenLoadReplace(lv_obj_t* new_scr);
