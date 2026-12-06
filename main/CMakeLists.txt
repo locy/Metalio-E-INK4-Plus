@@ -347,6 +347,8 @@ set(PROTOCOL_SRCS
 )
 
 file(GLOB FEATURE_SERVICE_SRCS ${APP_SOURCE_GLOB_FLAGS}
+    "${CMAKE_CURRENT_SOURCE_DIR}/business/audiobook/*.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/apps/audiobook/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/bluetooth/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/cloud/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/weather/*.cc"
@@ -526,7 +528,7 @@ idf_component_register(
     PRIV_REQUIRES
         esp_driver_usb_serial_jtag
         bt elf_loader espressif__zlib espressif__freetype espressif__esp_new_jpeg
-        esp-wifi-connect esp-ml307 espressif__cjson 78__esp-opus-encoder 78__esp-opus
+        esp-wifi-connect esp-ml307 espressif__cjson 78__esp-opus-encoder 78__esp-opus espressif__esp_audio_codec
 )
 
 idf_component_get_property(_wifi_connect_lib esp-wifi-connect COMPONENT_LIB)

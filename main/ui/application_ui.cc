@@ -6,6 +6,7 @@
 #include "ui/common/drawing/adapter/lv_adapter_display.h"
 #include "ui/apps/app_store/app_store_screen.h"
 #include "ui/apps/assistant/assistant_screen.h"
+#include "ui/apps/audiobook/audiobook_screen.h"
 #include "ui/apps/cloud/cloud_screen.h"
 #include "ui/apps/settings/settings_screen.h"
 #include "ui/apps/workbuddy/workbuddy_screen.h"
@@ -42,11 +43,14 @@ struct UiApplicationEntry {
 #if !CONFIG_PRODUCT_GLOBAL
 static const char* kWorkBuddyName = "workbuddy";
 #endif
+static const char* kAudiobookName = "有聲書";  // ponytail: 未進語系表，第一階段固定繁中
 static const UiApplicationEntry kApplications[] = {
     {UiAppId::Checklist, "A:ic_app_home_task.spng", &LangString_HOME_APP_TASK, ChecklistScreen::Create},
     {UiAppId::Assistant, "A:ic_app_home_teacher.spng", nullptr, AssistantScreen::Create},
     {UiAppId::Book, "A:ic_app_home_book.spng", &LangString_HOME_APP_BOOK, BookScreen::Create},
     {UiAppId::Wallpaper, "A:ic_app_home_wallpaper.spng", &LangString_HOME_APP_WALLPAPER, WallpaperScreen::Create},
+    // ponytail: 暫借書本圖示，專屬圖示列第三階段
+    {UiAppId::Audiobook, "A:ic_app_home_book.spng", &kAudiobookName, AudiobookScreen::Create},
     {UiAppId::Cloud, "A:ic_app_home_cloud.spng", &LangString_HOME_APP_CLOUD, CloudScreen::Create},
     {UiAppId::Settings, "A:ic_app_home_setting.spng", &LangString_HOME_APP_SETTINGS, SettingsScreen::Create},
     #if !CONFIG_PRODUCT_GLOBAL

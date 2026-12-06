@@ -1,0 +1,626 @@
+#include "audiobook_player.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <climits>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <optional>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <esp_aac_dec.h>
+#include <esp_log.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/idf_additions.h>
+#include <freertos/task.h>
+#include "boards/common/audio/audio_codec.h"
+#include "boards/common/audio/bluetooth/bluetooth_audio.h"
+#include "boards/common/board/board.h"
+#include "boards/common/storage/sd_access.h"
+#include "infra/storage/file_write.h"
+#include "infra/storage/sd_paths.h"
+#include "infra/tasks/task_create.h"
+#include "m4a_demux.h"
+#include "sysmgmt/audio/audio_runtime.h"
+#include "sysmgmt/power/policy/power_policy.h"
+#include "sysmgmt/power/power_lifecycle.h"
+#include "sysmgmt/tasks/task_executor.h"
+
+namespace Audiobook {
+namespace {
+
+using audiobook::BookEntry;
+using audiobook::Progress;
+
+constexpr const char* TAG = "Audiobook";
+constexpr const char* kRoot = SD_APP_ROOT "/audiobooks";
+constexpr uint32_t kStackBytes = 32 * 1024;
+constexpr int64_t kSaveIntervalUs = 30LL * 1000 * 1000;  // 播放中定期存進度
+constexpr uint64_t kChapterRewindMs = 3000;              // 章節開頭幾秒內按上一章才跳到前一章
+constexpr int kMaxDecodeErrors = 50;                     // 連續解碼失敗上限，超過視為檔案損毀
+constexpr int kSaveAttempts = 3;
+
+// UI 下的指令與工作任務發布的狀態，全部經 mu 保護
+struct Shared {
+    std::mutex mu;
+    std::optional<BookEntry> open;  // 待切換的書
+    bool want_play = false;
+    int64_t seek_ms = 0;            // 累積的相對跳轉
+    int chapter = 0;                // 累積的章節移動
+    bool restart = false;
+    Status status;
+};
+
+Shared g;
+TaskHandle_t g_task = nullptr;
+int g_owner_token;  // 本地播放擁有者身分，只取位址
+
+void Wake() {
+    if (g_task) xTaskNotifyGive(g_task);
+}
+
+std::string BaseName(const std::string& path) {
+    const size_t slash = path.rfind('/');
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+bool ReadText(const std::string& path, std::string& out, size_t limit) {
+    out.clear();
+    SdAccessTransaction access;
+    if (!access) return false;
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    char buf[256];
+    size_t n = 0;
+    while (out.size() < limit && (n = std::fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
+    const bool ok = !std::ferror(f);
+    std::fclose(f);
+    return ok;
+}
+
+// 原子寫入後讀回比對，不一致就重試
+bool SaveProgress(const std::string& book_path, const Progress& p) {
+    const std::string path = audiobook::ProgressPath(book_path);
+    const std::string text = audiobook::FormatProgress(p);
+    for (int attempt = 1; attempt <= kSaveAttempts; ++attempt) {
+        std::string back;
+        if (WriteFileAtomic(path.c_str(), reinterpret_cast<const uint8_t*>(text.data()), text.size()) &&
+            ReadText(path, back, text.size() + 1) && back == text) {
+            return true;
+        }
+        ESP_LOGW(TAG, "operation=save_progress result=retry attempt=%d", attempt);
+        vTaskDelay(pdMS_TO_TICKS(50 * attempt));
+    }
+    ESP_LOGE(TAG, "operation=save_progress result=failed");
+    return false;
+}
+
+Progress LoadProgress(const BookEntry& book) {
+    Progress p;
+    std::string text;
+    if (ReadText(audiobook::ProgressPath(book.path), text, 1024) && !audiobook::ParseProgress(text, p)) p = {};
+    audiobook::ResolveProgress(book.tracks, p);
+    return p;
+}
+
+bool FileRead(void* ctx, uint64_t pos, void* dst, size_t len) {
+    auto* f = static_cast<FILE*>(ctx);
+    return pos <= LONG_MAX && std::fseek(f, static_cast<long>(pos), SEEK_SET) == 0 && std::fread(dst, 1, len, f) == len;
+}
+
+// 本地播放通道；比照 AppAudioOutput：codec 啟動會讀 NVS，須在 Audio 網域（內部 RAM 堆疊）執行
+class Output {
+public:
+    ~Output() { Release(); }
+    bool Acquire() {
+        if (acquired_) return true;
+        std::atomic<int> result{0};
+        const bool queued = TaskExecutor::Schedule(
+            [&result] {
+                bool ok = false;
+                try {
+                    ok = AudioRuntime::GetInstance().AcquireLocalPlayback(&g_owner_token);
+                } catch (...) {
+                    AudioRuntime::GetInstance().ReleaseLocalPlayback(&g_owner_token);
+                    ESP_LOGE(TAG, "operation=acquire result=exception");
+                }
+                result.store(ok ? 1 : -1);
+            },
+            TaskDomain::Audio);
+        if (!queued) return false;
+        // 投遞成功就必須等回呼結束，result 在本堆疊上
+        while (result.load() == 0) vTaskDelay(pdMS_TO_TICKS(10));
+        if (result.load() != 1) return false;
+        acquired_ = true;
+        power_.emplace(PowerNeed::LocalPlayback);
+        awake_.emplace(PowerNeed::StandbyInhibit);  // 播放中不因無操作進待機
+        return true;
+    }
+    void Release() {
+        if (acquired_) AudioRuntime::GetInstance().ReleaseLocalPlayback(&g_owner_token);
+        acquired_ = false;
+        power_.reset();
+        awake_.reset();
+    }
+    bool Acquired() const { return acquired_; }
+
+private:
+    bool acquired_ = false;
+    std::optional<PowerNeedHold> power_;
+    std::optional<PowerNeedHold> awake_;
+};
+
+// 一個章節檔：MP4 拆檔＋AAC 解碼＋轉 16 kHz 單聲道
+class Track {
+public:
+    ~Track() { Close(); }
+
+    bool Open(const std::string& path, uint32_t out_rate, std::string& error) {
+        Close();
+        {
+            SdAccessTransaction access;
+            if (!access) {
+                error = "SD 卡忙碌";
+                return false;
+            }
+            file_ = std::fopen(path.c_str(), "rb");
+        }
+        struct stat info {};
+        if (!file_ || fstat(fileno(file_), &info) != 0 || info.st_size <= 0) {
+            error = "無法開啟 " + BaseName(path);
+            Close();
+            return false;
+        }
+        std::setvbuf(file_, nullptr, _IOFBF, 8192);
+        if (!demux_.Open(FileRead, file_, static_cast<uint64_t>(info.st_size))) {
+            error = BaseName(path) + "：" + demux_.Error();
+            Close();
+            return false;
+        }
+        esp_aac_dec_cfg_t cfg = {};
+        cfg.sample_rate = static_cast<int32_t>(demux_.SampleRate());
+        cfg.channel = demux_.Channels();
+        cfg.bits_per_sample = 16;
+        cfg.no_adts_header = true;
+        cfg.aac_plus_enable = false;
+        if (esp_aac_dec_open(&cfg, sizeof(cfg), &decoder_) != ESP_AUDIO_ERR_OK || !decoder_) {
+            error = "AAC 解碼器無法啟動";
+            decoder_ = nullptr;
+            Close();
+            return false;
+        }
+        resampler_.Configure(demux_.SampleRate(), demux_.Channels(), out_rate);
+        pcm_.resize(4096);
+        return true;
+    }
+
+    void Close() {
+        if (decoder_) esp_aac_dec_close(decoder_);
+        decoder_ = nullptr;
+        if (file_) std::fclose(file_);
+        file_ = nullptr;
+    }
+
+    bool IsOpen() const { return file_ != nullptr; }
+
+    uint64_t SeekMs(uint64_t ms) {
+        const uint64_t at = demux_.SeekMs(ms);
+        if (decoder_) esp_aac_dec_reset(decoder_);
+        resampler_.Reset();
+        return at;
+    }
+
+    /** @brief 解一幀並把 16 kHz 單聲道 PCM 放進 out；檔尾回 0，失敗回 -1 */
+    int Decode(std::vector<int16_t>& out) {
+        out.clear();
+        for (int errors = 0; errors < kMaxDecodeErrors; ++errors) {
+            const int n = demux_.Next(frame_);
+            if (n <= 0) return n;
+            esp_audio_dec_in_raw_t raw = {frame_.data(), static_cast<uint32_t>(n), 0, {}};
+            esp_audio_dec_out_frame_t pcm = {reinterpret_cast<uint8_t*>(pcm_.data()),
+                                             static_cast<uint32_t>(pcm_.size() * 2), 0, 0};
+            esp_audio_dec_info_t info = {};
+            esp_audio_err_t ret = esp_aac_dec_decode(decoder_, &raw, &pcm, &info);
+            if (ret == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && pcm.needed_size > pcm.len) {
+                pcm_.resize((pcm.needed_size + 1) / 2);
+                pcm.buffer = reinterpret_cast<uint8_t*>(pcm_.data());
+                pcm.len = static_cast<uint32_t>(pcm_.size() * 2);
+                raw.consumed = 0;
+                ret = esp_aac_dec_decode(decoder_, &raw, &pcm, &info);
+            }
+            if (ret != ESP_AUDIO_ERR_OK) continue;  // 壞幀跳過
+            const uint8_t ch = info.channel ? info.channel : demux_.Channels();
+            if (ch != demux_.Channels() || (info.sample_rate && info.sample_rate != demux_.SampleRate())) {
+                return -1;  // 串流參數中途改變：第一階段不支援
+            }
+            resampler_.Push(pcm_.data(), pcm.decoded_size / 2 / ch, out);
+            return 1;
+        }
+        return -1;
+    }
+
+    uint64_t PositionMs() const { return demux_.PositionMs(); }
+    uint64_t DurationMs() const { return demux_.DurationMs(); }
+    const std::vector<audiobook::Chapter>& Chapters() const { return demux_.Chapters(); }
+
+private:
+    FILE* file_ = nullptr;
+    audiobook::M4aDemux demux_;
+    void* decoder_ = nullptr;
+    audiobook::Resampler resampler_;
+    std::vector<uint8_t> frame_;
+    std::vector<int16_t> pcm_;
+};
+
+int ChapterIndex(const std::vector<audiobook::Chapter>& chapters, uint64_t ms) {
+    int idx = -1;
+    for (size_t i = 0; i < chapters.size() && chapters[i].start_ms <= ms; ++i) idx = static_cast<int>(i);
+    return idx;
+}
+
+class Worker {
+public:
+    void Run() {
+        for (;;) {
+            ulTaskNotifyTake(pdTRUE, playing_ ? 0 : portMAX_DELAY);
+            Step();
+        }
+    }
+
+private:
+    void Step() {
+        std::optional<BookEntry> next;
+        int64_t seek = 0;
+        int chapter = 0;
+        bool restart = false;
+        {
+            std::lock_guard<std::mutex> lock(g.mu);
+            next.swap(g.open);
+            playing_ = g.want_play;
+            std::swap(seek, g.seek_ms);
+            std::swap(chapter, g.chapter);
+            std::swap(restart, g.restart);
+        }
+        if (next) Load(std::move(*next));
+        if (!book_) return;
+        if (restart) Jump(0, 0);
+        if (chapter) MoveChapter(chapter);
+        if (seek) {
+            const int64_t target = std::max<int64_t>(0, static_cast<int64_t>(Position()) + seek);
+            Jump(progress_.track, static_cast<uint64_t>(target));
+        }
+
+        const bool blocked =
+            PowerLifecycleIsStandby() || PowerLifecycleIsStandbyResuming() || SdAccessIsQuiescing();
+        if (!playing_ || blocked) {
+            Idle();
+            if (blocked && playing_) Stop("待機中已暫停");
+            Publish();
+            return;
+        }
+        if (!track_.IsOpen() && !OpenTrack()) return;
+        if (!output_.Acquired() && !AcquireOutput()) return;
+
+        const int n = track_.Decode(pcm_);
+        if (n == 0) {
+            NextTrack();
+            return;
+        }
+        if (n < 0) {
+            Stop("檔案損毀，無法繼續播放");
+            Idle();
+            return;
+        }
+        progress_.ms = track_.PositionMs();
+        if (!pcm_.empty() && !AudioRuntime::GetInstance().WriteLocalPlayback(&g_owner_token, pcm_)) {
+            // 對話或其他系統音訊接手：第一階段直接暫停，不自動續播
+            Stop("音訊被系統佔用，已暫停");
+            Idle();
+            return;
+        }
+        if (esp_timer_get_time() - last_save_ > kSaveIntervalUs) Save();
+        if (esp_timer_get_time() - last_publish_ > 250 * 1000) Publish();
+    }
+
+    void Load(BookEntry book) {
+        if (book_ && book_->path == book.path) return;  // 同一本：只恢復播放
+        Idle();
+        track_.Close();
+        book_ = std::move(book);
+        dur_ms_ = 0;
+        chapters_.clear();
+        progress_ = LoadProgress(*book_);
+        error_.clear();
+        ESP_LOGI(TAG, "operation=open_book tracks=%u track=%u ms=%llu", static_cast<unsigned>(book_->tracks.size()),
+                 static_cast<unsigned>(progress_.track), static_cast<unsigned long long>(progress_.ms));
+        OpenTrack();  // 先開檔才知道長度與章節；失敗時錯誤已寫入狀態
+        Publish();
+    }
+
+    std::string TrackPath(uint32_t track) const {
+        return book_->folder ? book_->path + "/" + book_->tracks[track] : book_->path;
+    }
+
+    bool OpenTrack() {
+        auto* codec = Board::GetInstance().GetAudioCodec();
+        const uint32_t rate = codec ? static_cast<uint32_t>(codec->output_sample_rate()) : 16000;
+        std::string error;
+        if (!track_.Open(TrackPath(progress_.track), rate, error)) {
+            Stop(error.c_str());
+            return false;
+        }
+        progress_.file = book_->tracks[progress_.track];
+        dur_ms_ = track_.DurationMs();
+        chapters_ = track_.Chapters();  // 暫停關檔後仍要顯示與切換章節
+        if (progress_.ms) progress_.ms = track_.SeekMs(progress_.ms);
+        Publish();
+        return true;
+    }
+
+    bool AcquireOutput() {
+        if (!BluetoothAudio_ModeReady()) {
+            BluetoothAudio_RequestModeInit();
+            if (!BluetoothAudio_WaitModeReady(kBluetoothAudioInitWaitMs, [] {
+                    std::lock_guard<std::mutex> lock(g.mu);
+                    return g.want_play;
+                })) {
+                Stop("音訊模組尚未就緒");
+                return false;
+            }
+        }
+        // 前一個使用者可能還在歸還硬件，給半秒收尾
+        const int64_t until = esp_timer_get_time() + 500 * 1000;
+        while (!output_.Acquire()) {
+            if (esp_timer_get_time() >= until) {
+                Stop("音訊通道忙碌（對話中？）");
+                return false;
+            }
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+        error_.clear();
+        last_save_ = esp_timer_get_time();
+        return true;
+    }
+
+    uint64_t Position() const { return track_.IsOpen() ? track_.PositionMs() : progress_.ms; }
+
+    // 跳到指定章節檔的毫秒位置
+    void Jump(uint32_t track, uint64_t ms) {
+        if (track >= book_->tracks.size()) return;
+        if (track != progress_.track || !track_.IsOpen()) {
+            track_.Close();
+            if (track != progress_.track) {
+                dur_ms_ = 0;
+                chapters_.clear();
+            }
+            progress_.track = track;
+            progress_.ms = ms;
+            OpenTrack();
+        } else {
+            progress_.ms = track_.SeekMs(ms);
+        }
+        Publish();
+    }
+
+    void MoveChapter(int delta) {
+        if (!track_.IsOpen() && !OpenTrack()) return;
+        const auto& chapters = chapters_;
+        const uint64_t pos = Position();
+        const int idx = ChapterIndex(chapters, pos);
+        const uint32_t track = progress_.track;
+        if (delta > 0) {
+            if (idx + 1 < static_cast<int>(chapters.size())) {
+                Jump(track, chapters[idx + 1].start_ms);
+            } else if (track + 1 < book_->tracks.size()) {
+                Jump(track + 1, 0);
+            }
+            return;
+        }
+        if (idx >= 0 && pos > chapters[idx].start_ms + kChapterRewindMs) {
+            Jump(track, chapters[idx].start_ms);
+        } else if (idx > 0) {
+            Jump(track, chapters[idx - 1].start_ms);
+        } else if (pos > kChapterRewindMs || track == 0) {
+            Jump(track, 0);
+        } else {
+            Jump(track - 1, 0);
+        }
+    }
+
+    void NextTrack() {
+        if (progress_.track + 1 < book_->tracks.size()) {
+            Jump(progress_.track + 1, 0);
+            return;
+        }
+        // 整本播完：下次從頭
+        ESP_LOGI(TAG, "operation=finish_book");
+        track_.Close();
+        progress_ = {book_->tracks[0], 0, 0};
+        Stop(nullptr);
+        Idle();
+        Save();
+    }
+
+    // 暫停時歸還音訊、關檔並存進度
+    void Idle() {
+        if (!output_.Acquired() && !track_.IsOpen()) return;
+        progress_.ms = Position();
+        output_.Release();
+        if (track_.IsOpen()) {
+            // 保留檔案開著可直接續播，但 SD 待機收尾需要關檔
+            track_.Close();
+        }
+        Save();
+    }
+
+    void Save() {
+        last_save_ = esp_timer_get_time();
+        if (book_) SaveProgress(book_->path, progress_);
+    }
+
+    void Stop(const char* error) {
+        playing_ = false;
+        if (error) {
+            error_ = error;
+            ESP_LOGW(TAG, "operation=play result=stopped reason=%s", error);
+        }
+        {
+            std::lock_guard<std::mutex> lock(g.mu);
+            g.want_play = false;
+        }
+        Publish();
+    }
+
+    void Publish() {
+        last_publish_ = esp_timer_get_time();
+        Status s;
+        if (book_) {
+            s.loaded = true;
+            s.title = book_->title;
+            s.path = book_->path;
+            s.track = static_cast<int>(progress_.track);
+            s.track_count = static_cast<int>(book_->tracks.size());
+            s.track_name = book_->tracks[progress_.track];
+            s.pos_ms = Position();
+            s.dur_ms = dur_ms_;
+            s.chapter_count = static_cast<int>(chapters_.size());
+            s.chapter = ChapterIndex(chapters_, s.pos_ms);
+            if (s.chapter >= 0) s.chapter_title = chapters_[s.chapter].title;
+        }
+        s.error = error_;
+        std::lock_guard<std::mutex> lock(g.mu);
+        s.playing = g.want_play;
+        g.status = std::move(s);
+    }
+
+    std::optional<BookEntry> book_;
+    Progress progress_;
+    Track track_;
+    Output output_;
+    std::vector<int16_t> pcm_;
+    std::vector<audiobook::Chapter> chapters_;  // 目前章節檔的章節
+    uint64_t dur_ms_ = 0;                       // 目前章節檔長度
+    std::string error_;
+    bool playing_ = false;
+    int64_t last_save_ = 0;
+    int64_t last_publish_ = 0;
+};
+
+void Task(void*) {
+    // ponytail: 常駐任務不退出；閒置時阻塞在通知上，只佔 32 KB PSRAM 堆疊
+    static Worker worker;
+    worker.Run();
+}
+
+void EnsureTask() {
+    if (g_task) return;
+    if (FirmwareCreateTask(Task, "audiobook", kStackBytes, nullptr, configMAX_PRIORITIES - 2, &g_task, tskNO_AFFINITY,
+                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+        g_task = nullptr;
+        ESP_LOGE(TAG, "operation=task_create result=failed");
+        std::lock_guard<std::mutex> lock(g.mu);
+        g.status.error = "無法建立播放任務";
+        g.want_play = false;
+    }
+}
+
+}  // namespace
+
+std::vector<BookEntry> ScanLibrary(std::string& error) {
+    std::vector<BookEntry> books;
+    error.clear();
+    SdAccessTransaction access;
+    if (!access) {
+        error = "SD 卡忙碌或未插入";
+        return books;
+    }
+    DIR* dir = opendir(kRoot);
+    if (!dir) {
+        error = errno == ENOENT ? "找不到有聲書資料夾" : "無法讀取 SD 卡";
+        return books;
+    }
+    while (dirent* e = readdir(dir)) {
+        const std::string name = e->d_name;
+        if (name.empty() || name[0] == '.') continue;
+        BookEntry book;
+        book.path = std::string(kRoot) + "/" + name;
+        if (e->d_type == DT_DIR) {
+            book.folder = true;
+            book.title = name;
+            if (DIR* sub = opendir(book.path.c_str())) {
+                while (dirent* t = readdir(sub)) {
+                    // 先收到上限的兩倍就停，避免巨量資料夾拖慢；排序截斷交給 ApplyLimits
+                    if (t->d_type != DT_DIR && audiobook::IsAudioFile(t->d_name)) book.tracks.emplace_back(t->d_name);
+                    if (book.tracks.size() >= audiobook::kMaxTracksPerBook * 2) break;
+                }
+                closedir(sub);
+            }
+        } else if (audiobook::IsAudioFile(name)) {
+            book.title = name.substr(0, name.size() - 4);
+            book.tracks.push_back(name);
+        } else {
+            continue;
+        }
+        books.push_back(std::move(book));
+        if (books.size() >= audiobook::kMaxBooks * 4) break;
+    }
+    closedir(dir);
+    audiobook::ApplyLimits(books);
+    return books;
+}
+
+void Open(const BookEntry& book) {
+    {
+        std::lock_guard<std::mutex> lock(g.mu);
+        g.open = book;
+        g.want_play = true;
+        g.status.error.clear();
+    }
+    EnsureTask();
+    Wake();
+}
+
+void SetPlaying(bool playing) {
+    {
+        std::lock_guard<std::mutex> lock(g.mu);
+        g.want_play = playing;
+        g.status.playing = playing;
+    }
+    Wake();
+}
+
+void Seek(int seconds) {
+    {
+        std::lock_guard<std::mutex> lock(g.mu);
+        g.seek_ms += int64_t(seconds) * 1000;
+    }
+    Wake();
+}
+
+void Chapter(int delta) {
+    {
+        std::lock_guard<std::mutex> lock(g.mu);
+        g.chapter += delta;
+    }
+    Wake();
+}
+
+void Restart() {
+    {
+        std::lock_guard<std::mutex> lock(g.mu);
+        g.restart = true;
+        g.seek_ms = 0;
+        g.chapter = 0;
+    }
+    Wake();
+}
+
+Status GetStatus() {
+    std::lock_guard<std::mutex> lock(g.mu);
+    return g.status;
+}
+
+}  // namespace Audiobook

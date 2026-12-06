@@ -51,14 +51,16 @@ void Home_OnAppNameDraw(lv_event_t* e) {
 }
 
 static constexpr UiAppId kBuiltinApps[] = {
-    UiAppId::Checklist, UiAppId::Assistant, UiAppId::Book, UiAppId::Wallpaper, UiAppId::Cloud, UiAppId::Settings,
+    UiAppId::Checklist, UiAppId::Assistant, UiAppId::Book, UiAppId::Audiobook, UiAppId::Wallpaper, UiAppId::Cloud,
+    UiAppId::Settings,
     #if !CONFIG_PRODUCT_GLOBAL
     UiAppId::WorkBuddy,
     #endif
 };
 
 static constexpr UiAppId kBuiltinSlashApps[] = {
-    UiAppId::Book, UiAppId::Wallpaper, UiAppId::Assistant, UiAppId::Checklist, UiAppId::Cloud, UiAppId::Settings,
+    UiAppId::Book, UiAppId::Audiobook, UiAppId::Wallpaper, UiAppId::Assistant, UiAppId::Checklist, UiAppId::Cloud,
+    UiAppId::Settings,
     #if !CONFIG_PRODUCT_GLOBAL
     UiAppId::WorkBuddy,
     #endif

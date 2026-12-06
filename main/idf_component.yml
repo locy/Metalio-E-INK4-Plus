@@ -14,6 +14,8 @@ dependencies:
   espressif/freetype: "2.14.3~1"
   # JPEG 书封/插图解码（≥1.0.1 才支持 esp32s31）
   espressif/esp_new_jpeg: "^1.0.2"
+  # 有聲書 M4B／M4A 的 AAC-LC 解碼（Espressif Modified MIT，僅限 ESP 晶片；≥2.6 有 esp32s31 預編譯庫）
+  espressif/esp_audio_codec: "~2.6.2"
   # 设置页模拟 U 盘（TinyUSB MSC）；S31 HS UTMI
   espressif/esp_tinyusb:
     version: "^2.0.0"
