@@ -1351,7 +1351,7 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(WALLPAPER_ENABLE_FAIL, "啟用失敗", "Enable failed")                                                                                                                                  \
     X(WALLPAPER_FILE_MISSING, "檔案不存在", "File not found")                                                                                                                              \
     X(WALLPAPER_LOADING, "載入中…", "Loading…")                                                                                                                                            \
-    X(WALLPAPER_ENTER_LOADING, "桌布正在載入中...", "Loading wallpaper...")                                                                                                                \
+    X(WALLPAPER_ENTER_LOADING, "待機圖檔載入中...", "Loading standby image...")                                                                                                                \
     X(WALLPAPER_MIRROR_H, "映象", "Mirror")                                                                                                                                                \
     X(WALLPAPER_NAME_INVALID, "檔名無效", "Invalid filename")                                                                                                                            \
     X(WALLPAPER_OVERWRITE, "覆蓋", "Overwrite")                                                                                                                                            \
