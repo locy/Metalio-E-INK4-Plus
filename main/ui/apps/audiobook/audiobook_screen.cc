@@ -485,14 +485,20 @@ void ApplyScreenOff(void*) {
     }
 }
 
-void ResetPointers() {
-    s_list = s_pager = s_title = s_chapter = s_bar = s_time = s_play = s_error = nullptr;
-    s_view_btn = s_cover_box = s_cover_title = nullptr;
+// 書庫頁與播放頁各清各的：換頁時舊畫面延後一個 tick 才刪除，
+// 若共用一個清除函式，書庫頁的刪除會把剛建好的播放頁元件指標清成 null，進度與時間就永遠不更新。
+void ResetLibraryPointers() {
+    s_list = s_pager = s_view_btn = nullptr;
     s_thumb_boxes.clear();
     s_thumb_images.clear();
+    ++s_thumb_token;
+}
+
+void ResetPlayerPointers() {
+    s_title = s_chapter = s_bar = s_time = s_play = s_error = nullptr;
+    s_cover_box = s_cover_title = nullptr;
     s_cover_image.reset();
     s_cover_for.clear();
-    ++s_thumb_token;
     s_shown.clear();
 }
 
@@ -535,7 +541,7 @@ lv_obj_t* AudiobookScreen::Create() {
     Button(screen, "下一頁", kPad + (third + 8) * 2, footer_y, third, kButtonH, [](lv_event_t*) { TurnPage(1); });
 
     lv_obj_add_event_cb(screen, [](lv_event_t* e) {
-        if (lv_event_get_target(e) == lv_event_get_current_target(e)) ResetPointers();
+        if (lv_event_get_target(e) == lv_event_get_current_target(e)) ResetLibraryPointers();
     }, LV_EVENT_DELETE, nullptr);
     s_page.Bind(screen, {[] {
                              // 從播放頁返回時更新「播放中」標記
@@ -600,7 +606,7 @@ lv_obj_t* AudiobookScreen::CreatePlayer() {
     lv_obj_set_height(s_error, 56);
 
     lv_obj_add_event_cb(screen, [](lv_event_t* e) {
-        if (lv_event_get_target(e) == lv_event_get_current_target(e)) ResetPointers();
+        if (lv_event_get_target(e) == lv_event_get_current_target(e)) ResetPlayerPointers();
     }, LV_EVENT_DELETE, nullptr);
     s_page.Bind(screen, {RefreshPlayer, nullptr, nullptr, 1000});
     VkKey_AttachScreen(screen, "audiobook_player",
