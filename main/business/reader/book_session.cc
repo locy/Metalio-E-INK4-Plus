@@ -1792,14 +1792,29 @@ bool BookSession::OpenImpl(const BookInfo& info) {
         return false;
     }
     const bool has_position = status == PosLoadStatus::kOk;
-    if (position.has_source_anchor &&
+    // 書換了新版（同檔名覆蓋）：保留閱讀時數與當日統計，位置近似還原，不再當成書籍損壞。
+    // - TXT：大小沒變（重新複製同一份）沿用字節錨點；否則依百分比退到段首
+    // - 章節書：保留章與段落，段內從頭（段落內容可能變了，舊偏移可能落在字中間）；章已不存在就從頭
+    // - 格式不同：舊錨點無意義，從頭開始
+    const bool source_changed =
+        position.has_source_anchor &&
         (position.file_size != info_.file_size || position.mtime != info_.mtime ||
          position.format != static_cast<uint32_t>(info_.format) ||
-         position.parser_version != kSourcePositionVersion)) {
-        error_ = BookReadError::kInvalidData;
-        ESP_LOGW(TAG, "progress restore unavailable stage=source_identity");
-        Close();
-        return false;
+         position.parser_version != kSourcePositionVersion);
+    if (source_changed) {
+        ESP_LOGW(TAG, "progress relocated reason=source_changed size=%u->%u",
+                 static_cast<unsigned>(position.file_size), static_cast<unsigned>(info_.file_size));
+        position.has_source_anchor = false;
+        position.chapter = position.page = 0;
+        if (position.format != static_cast<uint32_t>(info_.format)) {
+            position.has_txt_anchor = false;
+            position.has_pct = false;
+        } else if (info_.format == BookFormat::kTxt) {
+            position.has_txt_anchor = position.has_txt_anchor && position.file_size == info_.file_size;
+        } else {
+            position.has_source_anchor = true;
+            position.source_anchor.offset = 0;
+        }
     }
     display_title_ = info.title;
     bool ok = false;
@@ -1867,7 +1882,18 @@ bool BookSession::OpenImpl(const BookInfo& info) {
             anchor.source_chapter = ebook_ ? ebook_spine_.front() : 0;
             anchor.source_block = 0;
         }
-        if (!PrepareSourcePreview(anchor)) {
+        bool previewed = PrepareSourcePreview(anchor);
+        if (!previewed && source_changed && Error() == BookReadError::kInvalidData) {
+            // 新版書少了舊進度所在的章或段落：從頭開始，不讓換書變成開不了
+            ESP_LOGW(TAG, "progress relocated to start reason=anchor_missing chapter=%u block=%u",
+                     static_cast<unsigned>(anchor.source_chapter), static_cast<unsigned>(anchor.source_block));
+            error_ = BookReadError::kNone;
+            anchor.source_chapter = ebook_ ? ebook_spine_.front() : 0;
+            anchor.source_block = anchor.source_offset = 0;
+            anchor.source_para_start = true;
+            previewed = PrepareSourcePreview(anchor);
+        }
+        if (!previewed) {
             ESP_LOGE(TAG, "book open failed stage=source_preview error=%d", static_cast<int>(Error()));
             Close();
             return false;
