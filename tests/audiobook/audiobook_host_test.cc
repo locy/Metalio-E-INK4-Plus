@@ -53,6 +53,11 @@ static void TestDemux(const char* path, bool expect_chapters) {
 }
 
 int main(int argc, char** argv) {
+    // 關螢幕模式：沒播放時電源鍵不進入（交回原本待機）、播放中切換、播放停止自動退出
+    assert(!NextScreenOff(false, false, true) && NextScreenOff(false, true, true));
+    assert(!NextScreenOff(true, true, true) && !NextScreenOff(true, false, true));
+    assert(NextScreenOff(true, true, false) && !NextScreenOff(true, false, false) && !NextScreenOff(false, true, false));
+
     assert(NaturalLess("第2章", "第10章") && !NaturalLess("第10章", "第2章"));
     assert(NaturalLess("a02", "a3") && NaturalLess("A1", "b1"));
 

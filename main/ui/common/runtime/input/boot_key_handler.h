@@ -18,6 +18,12 @@ void BootKey_OnLongPress();
 /** @brief 电源键短按：进入低功耗待机 Overlay */
 void PowerKey_OnClick();
 
+/**
+ * @brief 註冊電源鍵短按攔截（待機喚醒之後、進待機之前呼叫）；回傳 true 表示已接手，不進待機
+ * @note 供應用層掛入（如有聲書關螢幕模式），避免 common 反向依賴 apps；只保留一個，重複註冊覆蓋
+ */
+void PowerKey_SetInterceptor(bool (*interceptor)());
+
 /** @brief 当前 BOOT 键是否仍按住 */
 bool BootKey_IsHeld();
 

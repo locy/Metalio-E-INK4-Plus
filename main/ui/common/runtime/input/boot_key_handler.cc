@@ -25,6 +25,7 @@ enum class BootKeyDispatchPhase {
 
 static std::atomic<bool> s_boot_held{false};
 static std::atomic<bool> s_long_press_fired{false};
+static std::atomic<bool (*)()> s_power_interceptor{nullptr};
 
 static bool DispatchBootAction(BootKeyAction action, const char* kind, const char* screen,
                                BootKeyDispatchPhase phase = BootKeyDispatchPhase::Action) {
@@ -120,6 +121,11 @@ void PowerKey_OnClick() {
         StandbyPresentation::RequestWake();
         return;
     }
+    auto* interceptor = s_power_interceptor.load();
+    if (interceptor != nullptr && interceptor()) {
+        ESP_LOGI(TAG, "power short handled by interceptor");
+        return;
+    }
     auto& usb = UsbVirtualDisk::GetInstance();
     if (usb.IsGadgetActive() || usb.IsBusy()) {
         ESP_LOGI(TAG, "power standby deferred: USB owns SD");
@@ -130,6 +136,10 @@ void PowerKey_OnClick() {
     if (!ScreenLvAsyncUrgent(EnterStandbyAsync)) {
         ScreenLvAsync(EnterStandbyAsync);
     }
+}
+
+void PowerKey_SetInterceptor(bool (*interceptor)()) {
+    s_power_interceptor.store(interceptor);
 }
 
 bool BootKey_IsHeld() {

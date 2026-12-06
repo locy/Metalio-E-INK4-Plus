@@ -1,19 +1,23 @@
 #include "ui/apps/audiobook/audiobook_screen.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <new>
 #include <string>
 #include <vector>
+#include "boards/common/display/frontlight.h"
 #include "business/audiobook/audiobook_player.h"
 #include "sysmgmt/tasks/task_executor.h"
 #include "ui/common/drawing/font/ui_fonts.h"
 #include "ui/common/drawing/ui_theme.h"
 #include "ui/common/runtime/haptic_feedback.h"
+#include "ui/common/runtime/input/boot_key_handler.h"
 #include "ui/common/runtime/input/vk_key_handler.h"
 #include "ui/common/runtime/lvgl/ui_dispatch.h"
+#include "ui/common/runtime/modal.h"
 #include "ui/common/runtime/page_lifecycle.h"
 #include "ui/common/runtime/screen_common_nav.h"
 #include "ui/common/widgets/screen_common.h"
@@ -41,6 +45,9 @@ lv_obj_t* s_time = nullptr;
 lv_obj_t* s_play = nullptr;
 lv_obj_t* s_error = nullptr;
 std::string s_shown;              // 上次顯示內容，沒變就不重畫（墨水屏省刷新）
+// 關螢幕模式狀態（說明見下方「關螢幕模式」段）
+std::atomic<bool> s_screen_off_want{false};  // 目標狀態，電源鍵任務與 UI 任務共用
+lv_obj_t* s_screen_off = nullptr;            // 遮罩（僅 UI 任務存取）
 
 lv_obj_t* NewScreen() {
     auto* screen = lv_obj_create(nullptr);
@@ -199,7 +206,7 @@ bool LibraryPageKey(const char* key, bool /*long_press*/) {
 // ── 播放頁 ────────────────────────────────────────────
 
 void RefreshPlayer() {
-    if (!s_title) return;
+    if (!s_title || s_screen_off) return;  // 遮罩期間不更新，避免底下時間每秒觸發墨水屏刷新
     const auto s = Audiobook::GetStatus();
     std::string chapter;
     if (s.chapter >= 0) {
@@ -251,6 +258,55 @@ bool PlayerPageKey(const char* key, bool /*long_press*/) {
     return true;
 }
 
+// ── 關螢幕模式 ──────────────────────────────────────────
+// 播放中按電源鍵：關前光（不改亮度設定）、lv_layer_top 蓋全螢幕遮罩；音訊／SD／Wi-Fi 不動。
+// 遮罩登記為 Locked 的 UiModal：觸控、翻頁鍵、音量鍵、BOOT 全部吃掉，防口袋誤觸。
+
+lv_timer_t* s_screen_off_timer = nullptr;
+UiModal s_screen_off_modal;
+
+void ApplyScreenOff(void* = nullptr);
+
+void CheckScreenOff(lv_timer_t*) {
+    // 播完、暫停、被語音助理佔用（Stop 會清 want_play）都會讓 playing 變 false → 自動恢復
+    if (!audiobook::NextScreenOff(true, Audiobook::GetStatus().playing, false)) {
+        s_screen_off_want.store(false);
+        ApplyScreenOff();
+    }
+}
+
+void ApplyScreenOff(void*) {
+    const bool want = s_screen_off_want.load();
+    if (want == (s_screen_off != nullptr)) return;
+    if (want) {
+        s_screen_off = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(s_screen_off);
+        lv_obj_set_size(s_screen_off, LV_HOR_RES, LV_VER_RES);
+        lv_obj_set_style_bg_color(s_screen_off, UiColorBackground(), 0);
+        lv_obj_set_style_bg_opa(s_screen_off, LV_OPA_COVER, 0);
+        lv_obj_add_flag(s_screen_off, LV_OBJ_FLAG_CLICKABLE);  // 吃掉觸控
+        lv_obj_remove_flag(s_screen_off, LV_OBJ_FLAG_SCROLLABLE);
+        auto* hint = lv_label_create(s_screen_off);
+        lv_label_set_text(hint, "有聲書播放中\n按電源鍵喚醒");
+        lv_obj_set_style_text_font(hint, UiFont(UiFontRole::LargeEmphasis), 0);
+        lv_obj_set_style_text_color(hint, UiColorForeground(), 0);
+        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_center(hint);
+        lv_obj_move_foreground(s_screen_off);
+        s_screen_off_modal.Bind(s_screen_off, nullptr, nullptr, UiModalPolicy::Locked);
+        // ponytail: 1 秒輪詢播放狀態，畫面不變所以不刷墨水屏；要省這點 CPU 再改成播放器狀態回呼
+        s_screen_off_timer = lv_timer_create(CheckScreenOff, 1000, nullptr);
+        Frontlight::GetInstance().SetOutputDeferred(true);
+    } else {
+        Frontlight::GetInstance().SetOutputDeferred(false);
+        lv_timer_delete(s_screen_off_timer);
+        s_screen_off_timer = nullptr;
+        s_screen_off_modal.Unbind();
+        lv_obj_delete(s_screen_off);
+        s_screen_off = nullptr;
+    }
+}
+
 void ResetPointers() {
     s_list = s_pager = s_title = s_chapter = s_bar = s_time = s_play = s_error = nullptr;
     s_shown.clear();
@@ -258,7 +314,17 @@ void ResetPointers() {
 
 }  // namespace
 
+bool AudiobookScreen::HandlePowerKey() {
+    const bool active = s_screen_off_want.load();
+    const bool playing = Audiobook::GetStatus().playing;
+    if (!active && !playing) return false;  // 沒在播放：電源鍵行為不變
+    s_screen_off_want.store(audiobook::NextScreenOff(active, playing, true));
+    if (!ScreenLvAsyncUrgent(ApplyScreenOff)) ScreenLvAsync(ApplyScreenOff);
+    return true;
+}
+
 lv_obj_t* AudiobookScreen::Create() {
+    PowerKey_SetInterceptor(HandlePowerKey);  // 播放只能從有聲書頁面開始，進頁掛上即可
     auto* screen = NewScreen();
     const int top = ScreenStatusBarHeight() + 8;
     Label(screen, "有聲書", top, 48, UiFont(UiFontRole::TitleEmphasis));
@@ -301,6 +367,7 @@ lv_obj_t* AudiobookScreen::Create() {
 }
 
 lv_obj_t* AudiobookScreen::CreatePlayer() {
+    PowerKey_SetInterceptor(HandlePowerKey);
     auto* screen = NewScreen();
     const int top = ScreenStatusBarHeight() + 16;
     const int width = LV_HOR_RES - kPad * 2;

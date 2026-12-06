@@ -45,6 +45,16 @@ bool ParseProgress(const std::string& text, Progress& out);
 /** @brief 依檔名還原章節索引；檔名找不到時沿用 track（超出範圍回 0 並清除毫秒） */
 void ResolveProgress(const std::vector<std::string>& tracks, Progress& p);
 
+/**
+ * @brief 關螢幕模式的下一個狀態
+ * @param active 目前是否在關螢幕模式
+ * @param playing 有聲書是否播放中
+ * @param power_key true＝電源鍵短按（切換，只有播放中才能進入）；false＝週期檢查（播放停止就退出）
+ */
+inline bool NextScreenOff(bool active, bool playing, bool power_key) {
+    return power_key ? !active && playing : active && playing;
+}
+
 /** @brief 交錯 PCM 轉單聲道並換取樣率：降頻用區間平均（簡易抗混疊），升頻用線性內插 */
 class Resampler {
 public:
