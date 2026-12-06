@@ -234,6 +234,10 @@ void BindingDispatch(BindingKey key, InputAction action) {
     if (reader_volume_key) {
         mask = BindingBit(key == BindingKey::VolumeUp ? BindingAction::Previous : BindingAction::Next);
     }
+    // 電源鍵攔截（有聲書關螢幕模式）須先於 modal：關螢幕遮罩本身就是 Locked modal，否則按電源鍵無法喚醒
+    if (!long_press && Has(mask, BindingAction::Standby) && PowerKey_Intercept()) {
+        return;
+    }
     if (UiModal::HandleInput(Has(mask, BindingAction::Back) ? UiModalInput::Back : UiModalInput::Other)) {
         return;
     }

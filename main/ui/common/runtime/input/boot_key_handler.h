@@ -24,6 +24,9 @@ void PowerKey_OnClick();
  */
 void PowerKey_SetInterceptor(bool (*interceptor)());
 
+/** @brief 只詢問攔截器（不進待機）；供在 UiModal 之前處理電源鍵，因為攔截者自己的遮罩可能就是 modal */
+bool PowerKey_Intercept();
+
 /** @brief 当前 BOOT 键是否仍按住 */
 bool BootKey_IsHeld();
 

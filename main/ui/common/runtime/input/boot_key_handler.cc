@@ -121,8 +121,7 @@ void PowerKey_OnClick() {
         StandbyPresentation::RequestWake();
         return;
     }
-    auto* interceptor = s_power_interceptor.load();
-    if (interceptor != nullptr && interceptor()) {
+    if (PowerKey_Intercept()) {
         ESP_LOGI(TAG, "power short handled by interceptor");
         return;
     }
@@ -140,6 +139,14 @@ void PowerKey_OnClick() {
 
 void PowerKey_SetInterceptor(bool (*interceptor)()) {
     s_power_interceptor.store(interceptor);
+}
+
+bool PowerKey_Intercept() {
+    if (OtaBlocks() || StandbyPresentation::IsActive()) {
+        return false;  // 交回 PowerKey_OnClick 的原流程（OTA 擋鍵、待機喚醒）
+    }
+    auto* interceptor = s_power_interceptor.load();
+    return interceptor != nullptr && interceptor();
 }
 
 bool BootKey_IsHeld() {
