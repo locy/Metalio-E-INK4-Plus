@@ -44,5 +44,9 @@ Status GetStatus();
 
 }  // namespace Audiobook
 
-/** @brief 註冊 self.audiobook.* 語音工具，InitializeDeviceMcpTools 內呼叫一次 */
-void RegisterAudiobookMcpTools();
+#include <functional>
+/**
+ * @brief 註冊 self.audiobook.* 語音工具，InitializeDeviceMcpTools 內呼叫一次
+ * @param open_ui 播放／繼續成功後呼叫 open_ui("home")：回覆念完才回首頁、結束對話，讓出音訊通道給有聲書
+ */
+void RegisterAudiobookMcpTools(std::function<bool(const std::string&)> open_ui);

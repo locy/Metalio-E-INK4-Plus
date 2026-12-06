@@ -24,8 +24,13 @@ cJSON* StatusJson(bool ok) {
 
 }  // namespace
 
-void RegisterAudiobookMcpTools() {
+void RegisterAudiobookMcpTools(std::function<bool(const std::string&)> open_ui) {
     auto& server = McpServer::GetInstance();
+    // 對話中音訊通道被語音助理佔著，有聲書要等對話結束才出聲：播放成功就排「念完回首頁」
+    const auto leave_assistant = [open_ui](bool ok) {
+        if (ok && open_ui) open_ui("home");
+        return StatusJson(ok);
+    };
 
     server.AddTool("self.audiobook.list",
                    "列出 SD 卡上的有聲書（mp3）。List audiobooks on the SD card.",
@@ -41,22 +46,21 @@ void RegisterAudiobookMcpTools() {
 
     server.AddTool("self.audiobook.play",
                    "播放有聲書，從上次聽到的地方接著播。title 填書名（可只填部分）；留空則接續上一本。"
-                   "播放在對話結束後才會出聲。Play an audiobook from its saved position; empty title resumes the last one.",
+                   "回覆念完後裝置會自動回首頁、結束對話並開始出聲。Play an audiobook from its saved position; empty title resumes the last one.",
                    PropertyList({Property("title", kPropertyTypeString, std::string(""))}),
-                   [](const PropertyList& p) -> ReturnValue {
+                   [leave_assistant](const PropertyList& p) -> ReturnValue {
                        std::string matched;
-                       const bool ok = Audiobook::Play(p["title"].value<std::string>(), matched);
-                       return StatusJson(ok);
+                       return leave_assistant(Audiobook::Play(p["title"].value<std::string>(), matched));
                    });
 
     server.AddTool("self.audiobook.pause", "暫停有聲書。Pause the audiobook.", PropertyList(),
                    [](const PropertyList&) -> ReturnValue { return StatusJson(Audiobook::Pause(true)); });
 
     server.AddTool("self.audiobook.resume", "繼續播放暫停中的有聲書。Resume the paused audiobook.", PropertyList(),
-                   [](const PropertyList&) -> ReturnValue {
-                       if (Audiobook::Pause(false)) return StatusJson(true);
+                   [leave_assistant](const PropertyList&) -> ReturnValue {
+                       if (Audiobook::Pause(false)) return leave_assistant(true);
                        std::string matched;
-                       return StatusJson(Audiobook::Play("", matched));
+                       return leave_assistant(Audiobook::Play("", matched));
                    });
 
     server.AddTool("self.audiobook.stop", "停止有聲書並記住進度。Stop the audiobook and save progress.", PropertyList(),

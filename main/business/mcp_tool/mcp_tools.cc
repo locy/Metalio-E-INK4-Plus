@@ -789,7 +789,7 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                        });
     }
 
-    RegisterAudiobookMcpTools();
+    RegisterAudiobookMcpTools(actions.open_ui);
 
     server.AddTool("self.reader.status", LangLiteral_MCP_TOOL_READER_STATUS, PropertyList(),
                    [](const PropertyList&) -> ReturnValue {
