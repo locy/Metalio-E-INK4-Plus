@@ -5,7 +5,7 @@
 #include "audiobook_core.h"
 
 // 有聲書播放：SD /metalio/e-ink/audiobooks/ 下，一個資料夾一本書（章節檔依自然排序），根目錄單一音檔也算一本。
-// 第一階段只支援 M4B／M4A（AAC-LC）。常駐一個播放工作任務，閒置時阻塞不耗 CPU；
+// 支援 M4B／M4A（AAC-LC）、MP3、WAV（16-bit PCM），同一本書可混放。常駐一個播放工作任務，閒置時阻塞不耗 CPU；
 // 所有函式非阻塞，可在 UI 執行緒呼叫（ScanLibrary 除外）。
 namespace Audiobook {
 

@@ -2,10 +2,13 @@
 // 執行：tests/audiobook/run.sh（需要 g++ 與 ffmpeg）
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 #include "business/audiobook/audiobook_core.h"
 #include "business/audiobook/m4a_demux.h"
+#include "business/audiobook/pcm_source.h"
 
 using namespace audiobook;
 
@@ -52,7 +55,44 @@ static void TestDemux(const char* path, bool expect_chapters) {
     fclose(f);
 }
 
+// MP3／WAV：6 秒測試檔，檢查規格、長度估算、循序解碼量與跳轉後位置／剩餘量
+static void TestPcm(const char* path, bool wav, uint32_t rate, uint8_t ch) {
+    FILE* f = fopen(path, "rb");
+    assert(f);
+    fseek(f, 0, SEEK_END);
+    const uint64_t size = uint64_t(ftell(f));
+    auto src = wav ? MakeWavSource() : MakeMp3Source();
+    const bool ok = src->Open(FileRead, f, size);
+    if (!ok) printf("%s: %s\n", path, src->Error());
+    assert(ok && src->SampleRate() == rate && src->Channels() == ch);
+    const uint64_t dur = src->DurationMs();
+    assert(dur > 5800 && dur < 6200);  // 估算誤差 ±3%
+    std::vector<int16_t> pcm;
+    uint64_t frames = 0;
+    while (src->Next(pcm) > 0) frames += pcm.size() / ch;
+    assert(frames > rate * 5.8 && frames < rate * 6.2);
+    assert(src->PositionMs() > 5800 && src->PositionMs() < 6200);
+    const uint64_t at = src->SeekMs(3000);
+    assert(at > 2900 && at < 3100 && src->PositionMs() == at);
+    uint64_t rest = 0;
+    while (src->Next(pcm) > 0) rest += pcm.size() / ch;
+    assert(rest > rate * 2.7 && rest < rate * 3.3);  // 約剩 3 秒
+    assert(src->SeekMs(0) == 0);
+    assert(src->Next(pcm) > 0);
+    fclose(f);
+    printf("%s: ok dur=%llu frames=%llu rest=%llu\n", path, (unsigned long long)dur, (unsigned long long)frames,
+           (unsigned long long)rest);
+}
+
 int main(int argc, char** argv) {
+    // 混合格式自然排序：不分副檔名，依檔名數字段
+    {
+        std::vector<BookEntry> mix = {{"b", "", true, {"10.mp3", "2.m4a", "1.WAV", "a.txt"}}};
+        assert(IsAudioFile("x.MP3") && IsAudioFile("x.wav") && !IsAudioFile("x.jpg") && !IsAudioFile(".a.mp3"));
+        ApplyLimits(mix);
+        assert(mix[0].tracks[0] == "1.WAV" && mix[0].tracks[1] == "2.m4a" && mix[0].tracks[2] == "10.mp3");
+    }
+
     // 關螢幕模式：沒播放時電源鍵不進入（交回原本待機）、播放中切換、播放停止自動退出
     assert(!NextScreenOff(false, false, true) && NextScreenOff(false, true, true));
     assert(!NextScreenOff(true, true, true) && !NextScreenOff(true, false, true));
@@ -98,7 +138,15 @@ int main(int argc, char** argv) {
     r.Push(in.data(), 8000, out);
     assert(out.size() == 16000);
 
-    for (int i = 1; i + 1 < argc; i += 2) TestDemux(argv[i], argv[i + 1][0] == '1');
+    for (int i = 1; i + 1 < argc; i += 2) {
+        const std::string path = argv[i];
+        const std::string ext = path.substr(path.size() - 4);
+        if (ext == ".mp3" || ext == ".wav") {  // 旗標格式：「取樣率:聲道」
+            TestPcm(argv[i], ext == ".wav", uint32_t(atoi(argv[i + 1])), uint8_t(atoi(strchr(argv[i + 1], ':') + 1)));
+        } else {
+            TestDemux(argv[i], argv[i + 1][0] == '1');
+        }
+    }
     printf("all ok\n");
     return 0;
 }

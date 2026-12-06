@@ -14,7 +14,7 @@ inline constexpr size_t kMaxTracksPerBook = 256; // 每本最多軌數
 /** @brief 自然排序：數字段依數值比較（2 在 10 前面），其餘不分大小寫 */
 bool NaturalLess(const std::string& a, const std::string& b);
 
-/** @brief 第一階段支援的音檔：.m4a／.m4b（不分大小寫），隱藏檔不算 */
+/** @brief 支援的音檔：.m4a／.m4b／.mp3／.wav（不分大小寫），隱藏檔不算 */
 bool IsAudioFile(const std::string& name);
 
 struct BookEntry {

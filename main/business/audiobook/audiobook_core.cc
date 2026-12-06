@@ -41,7 +41,8 @@ bool NaturalLess(const std::string& a, const std::string& b) {
 bool IsAudioFile(const std::string& name) {
     if (name.size() < 5 || name[0] == '.') return false;
     const char* ext = name.c_str() + name.size() - 4;
-    return strcasecmp(ext, ".m4a") == 0 || strcasecmp(ext, ".m4b") == 0;
+    return strcasecmp(ext, ".m4a") == 0 || strcasecmp(ext, ".m4b") == 0 || strcasecmp(ext, ".mp3") == 0 ||
+           strcasecmp(ext, ".wav") == 0;
 }
 
 void ApplyLimits(std::vector<BookEntry>& books) {

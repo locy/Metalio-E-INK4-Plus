@@ -7,7 +7,9 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <memory>
 #include <optional>
+#include <strings.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <esp_aac_dec.h>
@@ -24,6 +26,7 @@
 #include "infra/storage/sd_paths.h"
 #include "infra/tasks/task_create.h"
 #include "m4a_demux.h"
+#include "pcm_source.h"
 #include "sysmgmt/audio/audio_runtime.h"
 #include "sysmgmt/power/policy/power_policy.h"
 #include "sysmgmt/power/power_lifecycle.h"
@@ -153,7 +156,15 @@ private:
     std::optional<PowerNeedHold> awake_;
 };
 
-// 一個章節檔：MP4 拆檔＋AAC 解碼＋轉 16 kHz 單聲道
+std::unique_ptr<audiobook::PcmSource> MakeSourceFor(const std::string& path) {
+    if (path.size() < 4) return nullptr;
+    const char* ext = path.c_str() + path.size() - 4;
+    if (strcasecmp(ext, ".mp3") == 0) return audiobook::MakeMp3Source();
+    if (strcasecmp(ext, ".wav") == 0) return audiobook::MakeWavSource();
+    return nullptr;  // m4a／m4b 走 MP4 拆檔＋AAC
+}
+
+// 一個章節檔：（MP4 拆檔＋AAC 解碼）或（MP3／WAV 來源）→ 同一條重取樣管線轉 16 kHz 單聲道
 class Track {
 public:
     ~Track() { Close(); }
@@ -175,6 +186,16 @@ public:
             return false;
         }
         std::setvbuf(file_, nullptr, _IOFBF, 8192);
+        src_ = MakeSourceFor(path);
+        if (src_) {
+            if (!src_->Open(FileRead, file_, static_cast<uint64_t>(info.st_size))) {
+                error = BaseName(path) + "：" + src_->Error();
+                Close();
+                return false;
+            }
+            resampler_.Configure(src_->SampleRate(), src_->Channels(), out_rate);
+            return true;
+        }
         if (!demux_.Open(FileRead, file_, static_cast<uint64_t>(info.st_size))) {
             error = BaseName(path) + "：" + demux_.Error();
             Close();
@@ -200,6 +221,7 @@ public:
     void Close() {
         if (decoder_) esp_aac_dec_close(decoder_);
         decoder_ = nullptr;
+        src_.reset();
         if (file_) std::fclose(file_);
         file_ = nullptr;
     }
@@ -207,7 +229,7 @@ public:
     bool IsOpen() const { return file_ != nullptr; }
 
     uint64_t SeekMs(uint64_t ms) {
-        const uint64_t at = demux_.SeekMs(ms);
+        const uint64_t at = src_ ? src_->SeekMs(ms) : demux_.SeekMs(ms);
         if (decoder_) esp_aac_dec_reset(decoder_);
         resampler_.Reset();
         return at;
@@ -216,6 +238,12 @@ public:
     /** @brief 解一幀並把 16 kHz 單聲道 PCM 放進 out；檔尾回 0，失敗回 -1 */
     int Decode(std::vector<int16_t>& out) {
         out.clear();
+        if (src_) {
+            const int n = src_->Next(raw_);
+            if (n <= 0) return n;
+            resampler_.Push(raw_.data(), raw_.size() / src_->Channels(), out);
+            return 1;
+        }
         for (int errors = 0; errors < kMaxDecodeErrors; ++errors) {
             const int n = demux_.Next(frame_);
             if (n <= 0) return n;
@@ -242,13 +270,18 @@ public:
         return -1;
     }
 
-    uint64_t PositionMs() const { return demux_.PositionMs(); }
-    uint64_t DurationMs() const { return demux_.DurationMs(); }
-    const std::vector<audiobook::Chapter>& Chapters() const { return demux_.Chapters(); }
+    uint64_t PositionMs() const { return src_ ? src_->PositionMs() : demux_.PositionMs(); }
+    uint64_t DurationMs() const { return src_ ? src_->DurationMs() : demux_.DurationMs(); }
+    const std::vector<audiobook::Chapter>& Chapters() const {
+        static const std::vector<audiobook::Chapter> kNone;  // MP3／WAV 沒有檔內章節
+        return src_ ? kNone : demux_.Chapters();
+    }
 
 private:
     FILE* file_ = nullptr;
     audiobook::M4aDemux demux_;
+    std::unique_ptr<audiobook::PcmSource> src_;  // MP3／WAV；M4A 時為空
+    std::vector<int16_t> raw_;
     void* decoder_ = nullptr;
     audiobook::Resampler resampler_;
     std::vector<uint8_t> frame_;
