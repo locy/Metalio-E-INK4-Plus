@@ -414,8 +414,7 @@ Both boards share one table. See the [partition documentation](partitions/README
 | Partition | ~Size | Use |
 |:---|:---|:---|
 | nvs / otadata / phy_init | 16K / 8K / 4K | NVS, OTA meta, PHY |
-| model | 400K | Model partition (SPIFFS) |
-| ota_0 / ota_1 | 5MB each | Dual OTA apps |
+| ota_0 / ota_1 | 0x530000 (5,312K) each | Dual OTA apps; `ota_0` at `0x10000` |
 | resources | 400K | Resource SPIFFS |
 | font_data | 5MB | UI fontpack (mmap) |
 | coredump | 64K | Crash dump |

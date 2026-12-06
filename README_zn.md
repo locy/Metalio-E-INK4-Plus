@@ -415,8 +415,7 @@ docs/                             # 开发说明
 | 分区 | 约大小 | 用途 |
 |:---|:---|:---|
 | nvs / otadata / phy_init | 16K / 8K / 4K | NVS、OTA 元数据、PHY |
-| model | 400K | 模型分区（SPIFFS） |
-| ota_0 / ota_1 | 各 5MB | 双 OTA 应用 |
+| ota_0 / ota_1 | 各 0x530000（5,312K） | 双 OTA 应用；`ota_0` 起于 `0x10000` |
 | resources | 400K | 资源 SPIFFS |
 | font_data | 5MB | UI fontpack（mmap） |
 | coredump | 64K | 崩溃转储 |
