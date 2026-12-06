@@ -12,6 +12,10 @@
 #include "boards/common/display/frontlight.h"
 #include "business/audiobook/audiobook_cover.h"
 #include "business/audiobook/audiobook_player.h"
+#include "business/wallpaper/wallpaper_active.h"
+#include "boards/common/storage/sd_access.h"
+#include "infra/image/image_decode.h"
+#include "infra/storage/sd_paths.h"
 #include "ui/common/drawing/rendering/epd_content_policy.h"
 #include "sysmgmt/tasks/task_executor.h"
 #include "ui/common/drawing/font/ui_fonts.h"
@@ -482,6 +486,45 @@ UiModal s_screen_off_modal;
 
 void ApplyScreenOff(void* = nullptr);
 
+// 關螢幕模式顯示待機桌布（沒設定待機桌布就是純底色，不放文字）；解碼在背景，完成後一次貼上
+std::unique_ptr<RasterImage> s_screen_off_image;
+uint32_t s_screen_off_token = 0;
+
+struct WallpaperResult {
+    uint32_t token;
+    std::unique_ptr<RasterImage> image;
+};
+
+void ApplyScreenOffWallpaper(void* data) {
+    std::unique_ptr<WallpaperResult> result(static_cast<WallpaperResult*>(data));
+    if (result->token != s_screen_off_token || !s_screen_off || !result->image) return;
+    s_screen_off_image = std::move(result->image);
+    auto* img = lv_image_create(s_screen_off);
+    lv_image_set_src(img, &s_screen_off_image->dsc);
+    lv_obj_center(img);
+    lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+}
+
+void StartScreenOffWallpaper() {
+    if (!Wallpaper_HasStandbySelection()) return;
+    const uint32_t token = s_screen_off_token;
+    TaskExecutor::Schedule(
+        [token] {
+            auto* result = new (std::nothrow) WallpaperResult{token, std::make_unique<RasterImage>()};
+            if (!result) return;
+            char path[SD_FILE_PATH_CAPACITY] = {};
+            bool ok = false;
+            {
+                SdAccessTransaction access;
+                ok = access && Wallpaper_TryResolveStandbyWallpaperPath(path, sizeof(path)) &&
+                     DecodeImageFileToL8(path, LV_HOR_RES, LV_VER_RES, *result->image) && !result->image->empty();
+            }
+            if (!ok) result->image.reset();
+            if (!ScreenLvAsync(ApplyScreenOffWallpaper, result)) delete result;
+        },
+        TaskDomain::Image);
+}
+
 void CheckScreenOff(lv_timer_t*) {
     // 播完、暫停、被語音助理佔用（Stop 會清 want_play）都會讓 playing 變 false → 自動恢復
     if (!audiobook::NextScreenOff(true, Audiobook::GetStatus().playing, false)) {
@@ -501,12 +544,8 @@ void ApplyScreenOff(void*) {
         lv_obj_set_style_bg_opa(s_screen_off, LV_OPA_COVER, 0);
         lv_obj_add_flag(s_screen_off, LV_OBJ_FLAG_CLICKABLE);  // 吃掉觸控
         lv_obj_remove_flag(s_screen_off, LV_OBJ_FLAG_SCROLLABLE);
-        auto* hint = lv_label_create(s_screen_off);
-        lv_label_set_text(hint, "有聲書播放中\n按電源鍵喚醒");
-        lv_obj_set_style_text_font(hint, UiFont(UiFontRole::LargeEmphasis), 0);
-        lv_obj_set_style_text_color(hint, UiColorForeground(), 0);
-        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_center(hint);
+        ++s_screen_off_token;
+        StartScreenOffWallpaper();
         lv_obj_move_foreground(s_screen_off);
         s_screen_off_modal.Bind(s_screen_off, nullptr, nullptr, UiModalPolicy::Locked);
         // ponytail: 1 秒輪詢播放狀態，畫面不變所以不刷墨水屏；要省這點 CPU 再改成播放器狀態回呼
@@ -519,6 +558,8 @@ void ApplyScreenOff(void*) {
         s_screen_off_modal.Unbind();
         lv_obj_delete(s_screen_off);
         s_screen_off = nullptr;
+        ++s_screen_off_token;
+        s_screen_off_image.reset();  // 圖片控件已隨遮罩刪除，像素才能釋放
     }
 }
 
