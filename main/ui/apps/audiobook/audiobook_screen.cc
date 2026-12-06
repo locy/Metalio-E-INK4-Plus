@@ -140,6 +140,41 @@ void OpenBook(lv_event_t* e) {
     ScreenNavigateTo(AudiobookScreen::CreatePlayer);
 }
 
+void RebuildList();
+void StartScan();
+
+void DeleteDone(void* data) {
+    std::unique_ptr<uint32_t> generation(static_cast<uint32_t*>(data));
+    if (!s_page.IsCurrent(*generation)) return;
+    s_scanned = false;
+    RebuildList();  // 先顯示「讀取書庫中」，重掃完成再換成新清單
+    StartScan();
+}
+
+// 長按書：確認後在背景刪除（正在播的先關檔），完成重掃書庫
+void OnDeleteBook(lv_event_t* e) {
+    const size_t index = reinterpret_cast<uintptr_t>(lv_event_get_user_data(e));
+    if (index >= s_books.size()) return;
+    const audiobook::BookEntry book = s_books[index];
+    const std::string message = "要刪除「" + book.title + "」嗎？\n" +
+                                (book.folder ? "整個資料夾（含所有章節）會從 SD 卡移除，" : "檔案會從 SD 卡移除，") +
+                                "無法復原。";
+    ScreenDialogAction actions[] = {
+        {"刪除", [book] {
+             const uint32_t generation = s_page.Generation();
+             TaskExecutor::Schedule(
+                 [book, generation] {
+                     Audiobook::Delete(book);
+                     auto* g = new (std::nothrow) uint32_t(generation);
+                     if (g && !ScreenLvAsync(DeleteDone, g)) delete g;
+                 },
+                 TaskDomain::Storage);
+         }},
+        {"取消", {}},
+    };
+    ScreenShowChoiceDialog(lv_obj_get_screen(lv_event_get_target_obj(e)), message.c_str(), actions, 2);
+}
+
 std::string BookCaption(const audiobook::BookEntry& book, const Audiobook::Status& status) {
     std::string text = book.title;
     if (status.loaded && status.path == book.path) text = (status.playing ? "【播放中】" : "【暫停】") + text;
@@ -238,6 +273,7 @@ void BuildGrid(int width) {
         lv_obj_add_flag(cell, LV_OBJ_FLAG_CLICKABLE);
         HapticAttachClick(cell);
         lv_obj_add_event_cb(cell, OpenBook, LV_EVENT_CLICKED, reinterpret_cast<void*>(uintptr_t(i)));
+        lv_obj_add_event_cb(cell, OnDeleteBook, LV_EVENT_LONG_PRESSED, reinterpret_cast<void*>(uintptr_t(i)));
         auto* box = NewCoverBox(cell, kThumbBox, book.title.c_str(), UiFont());
         lv_obj_set_x(box, (cell_w - kThumbBox) / 2);
         s_thumb_boxes.push_back(box);
@@ -277,8 +313,9 @@ void RebuildList() {
             const int row_h = (lv_obj_get_height(s_list) - (kListRows - 1) * 8) / kListRows;
             const size_t first = size_t(s_list_page) * kListRows;
             for (size_t i = first; i < std::min(s_books.size(), first + kListRows); ++i) {
-                Button(s_list, BookCaption(s_books[i], status).c_str(), 0, int(i - first) * (row_h + 8), width, row_h,
-                       OpenBook, reinterpret_cast<void*>(uintptr_t(i)));
+                auto* row = Button(s_list, BookCaption(s_books[i], status).c_str(), 0, int(i - first) * (row_h + 8), width,
+                                   row_h, OpenBook, reinterpret_cast<void*>(uintptr_t(i)));
+                lv_obj_add_event_cb(row, OnDeleteBook, LV_EVENT_LONG_PRESSED, reinterpret_cast<void*>(uintptr_t(i)));
             }
         }
     }

@@ -12,6 +12,7 @@
 #include <strings.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <esp_aac_dec.h>
 #include <esp_log.h>
 #include <esp_timer.h>
@@ -25,6 +26,7 @@
 #include "infra/storage/file_write.h"
 #include "infra/storage/sd_paths.h"
 #include "infra/tasks/task_create.h"
+#include "audiobook_cover.h"
 #include "m4a_demux.h"
 #include "pcm_source.h"
 #include "sysmgmt/audio/audio_runtime.h"
@@ -56,6 +58,8 @@ struct Shared {
     bool restart = false;
     bool standby_req = false;       // 待機流程要求：關 SD 前先暫停、關檔、存進度
     bool standby_done = false;
+    std::string unload_path;        // 刪書前要求：這本若正載入就先關檔卸載
+    bool unload_done = false;
     Status status;
 };
 
@@ -312,14 +316,31 @@ private:
         int chapter = 0;
         bool restart = false;
         bool prepare_standby = false;
+        std::string unload;
         {
             std::lock_guard<std::mutex> lock(g.mu);
             std::swap(prepare_standby, g.standby_req);
+            unload.swap(g.unload_path);
             next.swap(g.open);
             playing_ = g.want_play;
             std::swap(seek, g.seek_ms);
             std::swap(chapter, g.chapter);
             std::swap(restart, g.restart);
+        }
+        if (!unload.empty()) {
+            if (next && next->path == unload) next.reset();
+            if (book_ && book_->path == unload) {
+                Idle();
+                track_.Close();
+                book_.reset();
+                playing_ = false;
+                error_.clear();
+                std::lock_guard<std::mutex> lock(g.mu);
+                g.want_play = false;
+            }
+            Publish();
+            std::lock_guard<std::mutex> lock(g.mu);
+            g.unload_done = true;
         }
         if (prepare_standby) {
             // SD 仍准入：先關檔存進度，之後的待機判斷就不會在 SD 關閉後才存而失敗
@@ -640,6 +661,61 @@ std::vector<BookEntry> ScanLibrary(std::string& error) {
     }
     audiobook::ApplyLimits(books);
     return books;
+}
+
+namespace {
+
+// 遞迴刪除（深度上限避免異常目錄結構）；回傳是否全部刪掉
+bool RemoveTree(const std::string& path, int depth = 0) {
+    struct stat info {};
+    if (stat(path.c_str(), &info) != 0) return errno == ENOENT;
+    if (!S_ISDIR(info.st_mode)) return unlink(path.c_str()) == 0;
+    if (depth > 3) return false;
+    bool ok = true;
+    if (DIR* dir = opendir(path.c_str())) {
+        std::vector<std::string> names;
+        while (dirent* e = readdir(dir)) {
+            if (std::strcmp(e->d_name, ".") && std::strcmp(e->d_name, "..")) names.emplace_back(e->d_name);
+        }
+        closedir(dir);
+        for (const auto& n : names) ok = RemoveTree(path + "/" + n, depth + 1) && ok;
+    }
+    return rmdir(path.c_str()) == 0 && ok;
+}
+
+}  // namespace
+
+bool Delete(const BookEntry& book) {
+    if (book.path.rfind(kRoot, 0) != 0 || book.path.size() <= std::strlen(kRoot) + 1) return false;  // 只准刪書庫內
+    if (g_task) {
+        {
+            std::lock_guard<std::mutex> lock(g.mu);
+            g.unload_path = book.path;
+            g.unload_done = false;
+        }
+        Wake();
+        const int64_t deadline = esp_timer_get_time() + 3000 * 1000;
+        for (;;) {
+            {
+                std::lock_guard<std::mutex> lock(g.mu);
+                if (g.unload_done) break;
+            }
+            if (esp_timer_get_time() > deadline) {
+                ESP_LOGW(TAG, "operation=delete result=unload_timeout");
+                return false;  // 檔案可能還開著，不硬刪
+            }
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+    SdAccessTransaction access;
+    if (!access) return false;
+    bool ok = RemoveTree(book.path);
+    if (!book.folder && !book.cover.empty()) ok = RemoveTree(book.cover) && ok;
+    // 進度與封面快取是附屬檔，刪不掉不影響結果（下次掃描不會再出現這本書）
+    unlink(audiobook::ProgressPath(book.path).c_str());
+    DropCoverCache(book);
+    ESP_LOGI(TAG, "operation=delete result=%s", ok ? "ok" : "partial");
+    return ok;
 }
 
 void Open(const BookEntry& book) {

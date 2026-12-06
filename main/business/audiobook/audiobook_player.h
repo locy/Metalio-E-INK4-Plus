@@ -14,6 +14,9 @@ namespace Audiobook {
 /** @brief 掃描書庫（阻塞讀 SD，須在背景任務呼叫）；error 非空表示讀不到資料夾 */
 std::vector<audiobook::BookEntry> ScanLibrary(std::string& error);
 
+/** @brief 刪除一本書（資料夾整個刪、單檔連同同名封面），含進度與封面快取；正在播放就先關檔。阻塞，須在背景任務呼叫 */
+bool Delete(const audiobook::BookEntry& book);
+
 struct Status {
     bool loaded = false;        // 已選書
     bool playing = false;       // 想要播放（含開檔、等音訊通道）

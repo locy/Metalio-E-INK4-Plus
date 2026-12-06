@@ -11,6 +11,9 @@ namespace Audiobook {
  */
 bool LoadCover(const audiobook::BookEntry& book, int box, RasterImage& out);
 
+/** @brief 刪掉某本書所有尺寸的封面快取（呼叫端須已取得 SD 准入） */
+void DropCoverCache(const audiobook::BookEntry& book);
+
 /** @brief 書庫檢視偏好：true＝縮圖，false＝清單（預設）；存在 SD，讀不到就用預設 */
 bool LoadGridPref();
 void SaveGridPref(bool grid);

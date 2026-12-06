@@ -4,7 +4,9 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -85,6 +87,19 @@ bool LoadCover(const audiobook::BookEntry& book, int box, RasterImage& out) {
     }
     WriteVerified(cache, audiobook::EncodeCover(out.width, out.height, key, out.pixels.data()));
     return true;
+}
+
+void DropCoverCache(const audiobook::BookEntry& book) {
+    const size_t slash = book.path.rfind('/');
+    const std::string prefix = (slash == std::string::npos ? book.path : book.path.substr(slash + 1)) + ".cv";
+    DIR* dir = opendir(kCacheDir);
+    if (!dir) return;
+    std::vector<std::string> hit;
+    while (dirent* e = readdir(dir)) {
+        if (std::strncmp(e->d_name, prefix.c_str(), prefix.size()) == 0) hit.emplace_back(e->d_name);
+    }
+    closedir(dir);
+    for (const auto& n : hit) unlink((std::string(kCacheDir) + "/" + n).c_str());
 }
 
 bool LoadGridPref() {
