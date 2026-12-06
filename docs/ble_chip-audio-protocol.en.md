@@ -1,6 +1,6 @@
 # Bluetooth chip audio protocol
 
-[中文](ble_chip-audio-protocol.md)
+**English** | [简体中文](ble_chip-audio-protocol.md) | [繁體中文](ble_chip-audio-protocol_zh-TW.md)
 
 ## 1. Overview
 

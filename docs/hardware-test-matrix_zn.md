@@ -1,6 +1,6 @@
 # 多板型硬件测试用例与结果
 
-[English](hardware-test-matrix.md)
+[English](hardware-test-matrix.md) | **简体中文** | [繁體中文](hardware-test-matrix_zh-TW.md)
 
 用例按静态检查、主机测试、整包构建及硬件测试区分。已有结果仅适用于其对应固件；源码变化后按影响范围重新验证，待执行项不得视为通过，主机测试和构建不能替代设备验收。
 

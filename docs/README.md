@@ -1,6 +1,6 @@
 # Documentation index
 
-[中文](README_zn.md) | **English**
+**English** | [简体中文](README_zn.md) | [繁體中文](README_zh-TW.md)
 
 See the [project README](../README.md) for features/getting started and the [tool index](../tools/README.md) for commands/tools. Topics below own their full content; this index provides navigation. Existing Chinese-only topics are labelled.
 
@@ -49,4 +49,4 @@ See the [project README](../README.md) for features/getting started and the [too
 
 ## Maintenance
 
-The root README owns product-level entry points; topics own functional domains; tools/modules own usage and contracts; individual ELF apps own their operations, behavior and examples. Maintain one complete source per subject and link summaries elsewhere. Update languages, inbound links, relative paths and anchors together. Proposals and historical tests are not current capabilities or verification guarantees.
+The root README owns product-level entry points; topics own functional domains; tools/modules own usage and contracts; individual ELF apps own their operations, behavior and examples. Maintain one complete source per subject and link summaries elsewhere. Update languages, inbound links, relative paths and anchors together. Traditional Chinese files (`*_zh-TW.md`) are generated from Simplified Chinese by `python tools/docs/zh_tw.py`, which also normalizes the language bars; edit the Simplified source and rerun instead of editing them by hand. Proposals and historical tests are not current capabilities or verification guarantees.

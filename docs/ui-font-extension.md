@@ -1,6 +1,6 @@
 # UI and reader extension fontpack
 
-[简体中文](ui-font-extension_zn.md)
+**English** | [简体中文](ui-font-extension_zn.md) | [繁體中文](ui-font-extension_zh-TW.md)
 
 ## Selecting the system font
 

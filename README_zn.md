@@ -4,7 +4,7 @@
   <img src="docs/images/product.png" alt="Metalio E-Ink4-Plus" width="720"/>
 </p>
 
-**中文** | [English](README.md)
+[English](README.md) | **简体中文** | [繁體中文](README_zh-TW.md)
 
 **快速链接**
 
@@ -78,6 +78,7 @@ ELF 应用可独立安装到 SD 卡，支持宿主管理的 HTTP/HTTPS、WebSock
 - **文字方向**：阅读设置以九宫格卡片进入具体选项。横排与竖排独立于屏幕旋转；竖排可选择从左往右（默认）或从右往左，下划线位于列右侧。
 - **BLE 翻页器**：支持 `Free 2`、`Free3-R`、`Smart 1-E`、`HBTR002-X` 和 `HBTR003-X`。逻辑与协议见[翻页器说明](docs/ui-scheduling_zn.md)，实现位于[蓝牙模块目录](main/boards/common/bluetooth/)。 关闭开关或自动连接超时后，BLE 在后台完整反初始化；开关关闭时退出手动扫描页也释放协议栈。再次开启或扫描时重新初始化，已保存设备与按键绑定保留。
 - **工具链**：`tools/ebook/` 可将 PDF/EPUB/MOBI/TXT 等转为设备可读 `.ebook`（含 Web 预览）
+- **有声书**：M4B / M4A（AAC-LC）章节播放、背景播放与自动续播；播放中按电源键进入关屏模式，防口袋误触（见 [§11.8](#118-有声书audiobook)）
 
 ### 2.3 多模态与本地能力
 
@@ -572,6 +573,7 @@ Wi-Fi 模式下，手动关闭 Wi-Fi 会停止扫描、连接及无线文件传�
 |:---|:---|
 | `.../books` | 电子书正文，支持分类子目录；兼容保留旧旁路文件 |
 | `.../wallpaper` | 壁纸与关机图 |
+| `.../audiobooks` | 有声书（M4B / M4A），书旁 `.progress` 保存播放进度 |
 | `.../fonts`、`.../fonts_ttf` | 阅读 `.ef` 字体、拓展字库 `.fontpack`、`.ttf` / `.otf` 字体 |
 | `.../fonts_ime/zh-CN` | 中文输入法词库及许可 |
 | `.../settings` | Wi-Fi 配置；`books/` 保存阅读进度、时长和书签；`sysmgmt/logs/` 保存运行日志和崩溃转储 |
@@ -583,6 +585,14 @@ Wi-Fi 模式下，手动关闭 Wi-Fi 会停止扫描、连接及无线文件传�
 目录恢复、辅助文件兼容与清理规则见[SD 存储与数据管理](docs/sd-storage_zn.md)。清理临时文件或在电脑上整理书籍、壁纸前，应备份阅读进度、书签和其他重要数据。
 
 通过设备删除书籍或壁纸会同步清理对应辅助数据；电脑 U 盘直接删除文件不执行这些业务清理。详细影响见[SD 数据管理](docs/sd-storage_zn.md)。
+
+### 11.8 有声书（audiobook）
+
+- 路径：`/sdcard/metalio/e-ink/audiobooks/`；一个资料夹一本书，章节文件自然排序；根目录单一文件也算一本。上限 64 本、每本 256 个文件、合计 512 个文件
+- 格式：M4B / M4A（AAC-LC），读取文件内章节（Nero `chpl` 与 QuickTime 文字轨）；MP3、WAV 等其他格式尚未支持
+- 进度：书旁 `<书名>.progress`，原子写入；播放中每 30 秒及暂停时保存
+- 关屏模式：播放中短按电源键关闭前光并以全屏遮罩忽略所有输入，再按电源键恢复；播放停止时自动退出。不改变待机策略，Wi-Fi 与处理器保持运行
+- 使用说明见[设备使用](docs/device-guide_zn.md#有声书)
 
 ---
 

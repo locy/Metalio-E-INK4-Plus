@@ -1,6 +1,6 @@
 # 多板型框架与硬件接入
 
-[English](hardware-adaptation.md)
+[English](hardware-adaptation.md) | **简体中文** | [繁體中文](hardware-adaptation_zh-TW.md)
 
 双板验证用例、结果及回归范围见[硬件测试表](hardware-test-matrix_zn.md)。
 

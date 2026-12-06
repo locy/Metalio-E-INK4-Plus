@@ -1,6 +1,6 @@
 # 蓝牙芯片音频协议
 
-[English](ble_chip-audio-protocol.en.md)
+[English](ble_chip-audio-protocol.en.md) | **简体中文** | [繁體中文](ble_chip-audio-protocol_zh-TW.md)
 
 ## 1. 功能概述
 

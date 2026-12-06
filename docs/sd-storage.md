@@ -1,6 +1,6 @@
 # SD storage and data management
 
-[中文](sd-storage_zn.md) | **English**
+**English** | [简体中文](sd-storage_zn.md) | [繁體中文](sd-storage_zh-TW.md)
 
 Product root: `/sdcard/metalio/e-ink/` ([sd_paths.h](../main/infra/storage/sd_paths.h))
 

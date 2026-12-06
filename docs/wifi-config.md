@@ -1,5 +1,7 @@
 # Wi-Fi 配置与 SD 同步
 
+**简体中文** | [繁體中文](wifi-config_zh-TW.md)
+
 设备将 Wi-Fi 列表保存在 NVS 和 SD 卡的 `metalio/e-ink/settings/wificonfig.json`。开机同步在网络启动前完成，运行中修改卡内文件不会立即导入。
 
 ## 文件格式

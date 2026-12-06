@@ -1,6 +1,6 @@
 # Metalio E-Ink4 Plus：低功耗与蓝牙音频
 
-[English](metalio-e-ink4-plus.en.md)
+[English](metalio-e-ink4-plus.en.md) | **简体中文** | [繁體中文](metalio-e-ink4-plus_zh-TW.md)
 
 ## 低功耗
 

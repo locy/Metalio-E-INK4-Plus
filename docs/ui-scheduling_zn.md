@@ -1,6 +1,6 @@
 # UI 调度与阅读任务
 
-[English](ui-scheduling.md)
+[English](ui-scheduling.md) | **简体中文** | [繁體中文](ui-scheduling_zh-TW.md)
 
 ## 输入、导航与公共控件
 

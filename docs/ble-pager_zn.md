@@ -1,6 +1,6 @@
 # BLE 翻页器
 
-**中文** | [English](ble-pager.md)
+[English](ble-pager.md) | **简体中文** | [繁體中文](ble-pager_zh-TW.md)
 
 ## 连接与设备管理
 

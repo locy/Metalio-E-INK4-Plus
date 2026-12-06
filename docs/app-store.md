@@ -1,6 +1,6 @@
 # 应用商店
 
-[English](app-store_en.md)
+[English](app-store_en.md) | **简体中文** | [繁體中文](app-store_zh-TW.md)
 
 3.97 寸首页隐藏应用商店入口，4.7 寸首页保留该入口。
 

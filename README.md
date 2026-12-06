@@ -4,7 +4,7 @@
   <img src="docs/images/product_en.png" alt="Metalio E-Ink4-Plus" width="720"/>
 </p>
 
-[中文](README_zn.md) | **English**
+**English** | [简体中文](README_zn.md) | [繁體中文](README_zh-TW.md)
 
 **Quick links**
 
@@ -78,6 +78,7 @@ Product data lives under SD `metalio/e-ink/`. Cloud APIs use **ink-screen** push
 - **Text direction**: Nine setting cards open individual option pages. Horizontal or vertical writing is independent of screen rotation. Vertical columns can run left to right (default) or right to left, with underlines on the right of each column.
 - **BLE page turner**: Supports `Free 2`, `Free3-R`, `Smart 1-E`, `HBTR002-X` and `HBTR003-X`. See [behavior and protocol details](docs/ui-scheduling.md) and the [BLE module directory](main/boards/common/bluetooth/). Turning the switch off or reaching the automatic connection timeout fully deinitializes BLE in the background. With the switch off, leaving manual discovery also releases the stack. Enabling or scanning again reinitializes BLE; saved devices and button bindings are retained.
 - **Toolchain**: `tools/ebook/` converts PDF/EPUB/MOBI/TXT to device `.ebook` (with Web preview)
+- **Audiobooks**: M4B / M4A (AAC-LC) chapter playback, background playback and resume; a power-key screen-off mode guards against pocket presses (see [§11.8](#118-audiobooks-audiobook))
 
 ### 2.3 Local multimodal features
 
@@ -562,6 +563,7 @@ Product root: `/sdcard/metalio/e-ink/` (`sd_paths.h`)
 |:---|:---|
 | `.../books` | Book content, with optional category subdirectories; legacy sidecars remain supported |
 | `.../wallpaper` | Wallpapers and shutdown art |
+| `.../audiobooks` | Audiobooks (M4B / M4A); a `.progress` file beside each book stores the position |
 | `.../fonts`, `.../fonts_ttf` | Reader `.ef` fonts, extension `.fontpack` files and `.ttf` / `.otf` fonts |
 | `.../fonts_ime/zh-CN` | Chinese input dictionary and licenses |
 | `.../settings` | Wi-Fi configuration; `books/` stores reading positions, time and bookmarks; `sysmgmt/logs/` stores runtime logs and crash dumps |
@@ -573,6 +575,14 @@ Product root: `/sdcard/metalio/e-ink/` (`sd_paths.h`)
 See [SD storage and data management](docs/sd-storage.md) for recovery, sidecar compatibility and cleanup rules. Back up reading positions, bookmarks and other important data before clearing temporary files or organizing books and wallpaper on a computer.
 
 Deleting books or wallpaper on the device also cleans their associated data. Direct deletion through a computer USB drive bypasses this cleanup. See [SD data management](docs/sd-storage.md) for the detailed effects.
+
+### 11.8 Audiobooks (audiobook)
+
+- Path: `/sdcard/metalio/e-ink/audiobooks/`; one folder per book with naturally sorted chapter files; a single file in the root also counts as a book. Limits: 64 books, 256 files per book, 512 files in total
+- Format: M4B / M4A (AAC-LC) with embedded chapters (Nero `chpl` and QuickTime text tracks); MP3, WAV and other formats are not supported yet
+- Progress: `<book>.progress` beside the book, written atomically every 30 seconds while playing and on pause
+- Screen-off mode: a short power-key press during playback turns off the front light and ignores all input behind a full-screen mask; press again to return; it ends automatically when playback stops. Standby policy is unchanged; Wi-Fi and the CPU stay active
+- Usage: [device guide](docs/device-guide.md#audiobooks)
 
 ---
 

@@ -1,5 +1,7 @@
 # SD 卡升级 `font_data` / `resources` 方案
 
+**简体中文** | [繁體中文](sd-font-resources-upgrade_zh-TW.md)
+
 本文为设计方案，设备端升级入口尚未实现。
 
 面向量产后用户：**不拆机、不整包 USB 刷机**，把升级包拷到 SD（或虚拟 U 盘），设备写入对应 Flash 分区。  

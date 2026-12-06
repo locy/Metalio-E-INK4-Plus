@@ -1,6 +1,6 @@
 # SD 存储与数据管理
 
-**中文** | [English](sd-storage.md)
+[English](sd-storage.md) | **简体中文** | [繁體中文](sd-storage_zh-TW.md)
 
 产品根：`/sdcard/metalio/e-ink/`（[sd_paths.h](../main/infra/storage/sd_paths.h)）
 

@@ -1,6 +1,6 @@
 # 书架搜索
 
-[English](book-search.md)
+[English](book-search.md) | **简体中文** | [繁體中文](book-search_zh-TW.md)
 
 书架搜索覆盖 `metalio/e-ink/books` 及其全部子文件夹，按文件名关键词匹配，英文字母不区分大小写，不搜索书籍正文。普通书架浏览仍显示当前文件夹；输入空关键词并确认后返回该文件夹。搜索结果沿用分页及封面／列表视图，关键词最多 80 个字符。
 

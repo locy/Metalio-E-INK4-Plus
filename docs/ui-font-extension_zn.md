@@ -1,6 +1,6 @@
 # UI 与阅读扩展字库
 
-[English](ui-font-extension.md)
+[English](ui-font-extension.md) | **简体中文** | [繁體中文](ui-font-extension_zh-TW.md)
 
 ## 系统字体选择
 

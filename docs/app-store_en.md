@@ -1,6 +1,6 @@
 # App Store
 
-[简体中文](app-store.md)
+**English** | [简体中文](app-store.md) | [繁體中文](app-store_zh-TW.md)
 
 The App Store entry is hidden on the 3.97-inch home screen and remains available on the 4.7-inch model.
 

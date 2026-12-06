@@ -1,6 +1,6 @@
 # SPV 时序诊断
 
-[English](epd-spv-investigation.en.md)
+[English](epd-spv-investigation.en.md) | **简体中文** | [繁體中文](epd-spv-investigation_zh-TW.md)
 
 ## 适用范围
 

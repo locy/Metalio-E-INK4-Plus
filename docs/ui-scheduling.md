@@ -1,6 +1,6 @@
 # UI scheduling and reader work
 
-[简体中文](ui-scheduling_zn.md)
+**English** | [简体中文](ui-scheduling_zn.md) | [繁體中文](ui-scheduling_zh-TW.md)
 
 ## Input, navigation and common widgets
 

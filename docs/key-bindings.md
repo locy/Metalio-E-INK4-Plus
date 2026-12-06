@@ -1,6 +1,6 @@
 # Keys & gestures
 
-[简体中文](key-bindings_zn.md)
+**English** | [简体中文](key-bindings_zn.md) | [繁體中文](key-bindings_zh-TW.md)
 
 Under Settings → Keys & gestures, review Function help and the notes, then choose a key under Custom functions. Select its short or long press on the full-screen editor and assign a function. Assigned options use white text on black. Reset key functions at the end of the page restores the original assignments without changing the gesture switch.
 

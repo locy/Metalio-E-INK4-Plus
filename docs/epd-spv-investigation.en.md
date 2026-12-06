@@ -1,6 +1,6 @@
 # SPV timing diagnostics
 
-[中文](epd-spv-investigation.md)
+**English** | [简体中文](epd-spv-investigation.md) | [繁體中文](epd-spv-investigation_zh-TW.md)
 
 ## Scope
 

@@ -1,6 +1,6 @@
 # Multi-board hardware test cases and results
 
-[简体中文](hardware-test-matrix_zn.md)
+**English** | [简体中文](hardware-test-matrix_zn.md) | [繁體中文](hardware-test-matrix_zh-TW.md)
 
 Cases distinguish static checks, host tests, firmware builds and hardware tests. Existing results apply only to their corresponding firmware. Source changes require validation of affected areas; pending cases are not passes, and host tests or builds cannot replace device acceptance.
 

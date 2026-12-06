@@ -1,6 +1,6 @@
 # Multi-board framework and hardware integration
 
-[简体中文](hardware-adaptation_zn.md)
+**English** | [简体中文](hardware-adaptation_zn.md) | [繁體中文](hardware-adaptation_zh-TW.md)
 
 See the [hardware test matrix](hardware-test-matrix.md) for board results and regression scope.
 

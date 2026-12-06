@@ -1,6 +1,6 @@
 # Metalio E-Ink4 Plus: low power and Bluetooth audio
 
-[中文](metalio-e-ink4-plus.md)
+**English** | [简体中文](metalio-e-ink4-plus.md) | [繁體中文](metalio-e-ink4-plus_zh-TW.md)
 
 ## Low power
 

@@ -1,6 +1,6 @@
 # BLE page turners
 
-[中文](ble-pager_zn.md) | **English**
+**English** | [简体中文](ble-pager_zn.md) | [繁體中文](ble-pager_zh-TW.md)
 
 ## Connection and device management
 

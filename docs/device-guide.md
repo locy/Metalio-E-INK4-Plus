@@ -1,6 +1,6 @@
 # Device usage
 
-[中文](device-guide_zn.md) | **English**
+**English** | [简体中文](device-guide_zn.md) | [繁體中文](device-guide_zh-TW.md)
 
 This page covers on-device operations. Topic documents own scheduling, protocols and hardware parameters; see the [documentation index](README.md).
 
@@ -17,6 +17,14 @@ Put EPUB, TXT and `.ebook` files in the product books directory, select a book a
 Settings cards cover direction, information bars, touch regions, background, layout, antialiasing, spacing, underlines and page turning. Volume keys default to page turns in body text; overlays follow their page rules and custom bindings take priority. Enable shake turning in its settings and connect BLE page turners in Settings.
 
 See [library search](book-search.md), [system fonts and extensions](ui-font-extension.md), [UI and reader tasks](ui-scheduling.md), and [desktop conversion](../tools/ebook/README.md).
+
+## Audiobooks
+
+Put M4B / M4A (AAC-LC) audiobooks in `metalio/e-ink/audiobooks/` on the SD card: one folder per book, with chapter files in natural filename order (chapter 2 before chapter 10), or a single file. Open **Audiobooks** on the home screen and pick a book to start playback; opening the same book again only returns to the player.
+
+The player offers play / pause, back / forward 15 seconds, previous / next chapter and restart; the page keys skip back / forward 15 seconds. Files with embedded chapters jump by chapter, otherwise by chapter file. Playback continues in the background after leaving the player. Progress is written every 30 seconds and on pause to a `.progress` file next to the book, and playback resumes there next time.
+
+While playing, a short press of the power key enters **screen-off mode**: the front light turns off, the screen shows a short notice, and touch, page, volume and cover keys are ignored to prevent pocket presses; press the power key again to return. The mode ends automatically when playback finishes, is paused or is taken over by the voice assistant. It only saves the front light and display refreshes; Wi-Fi and the CPU stay active. When nothing is playing the power key enters standby as before, and standby pauses playback and saves progress.
 
 ## AI, checklist and WorkBuddy
 

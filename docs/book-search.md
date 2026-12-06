@@ -1,6 +1,6 @@
 # Bookshelf search
 
-[简体中文](book-search_zn.md)
+**English** | [简体中文](book-search_zn.md) | [繁體中文](book-search_zh-TW.md)
 
 Search matches filenames throughout `metalio/e-ink/books` and all its subfolders. English letters are case-insensitive; book contents are not searched. Normal browsing still shows the current folder. Confirming an empty keyword returns to that folder. Results retain pagination and cover/list views. The keyword limit is 80 characters.
 
