@@ -47,6 +47,9 @@ void Chapter(int delta);
 /** @brief 從第一章開頭播放 */
 void Restart();
 
+/** @brief 待機流程在關閉 SD 准入前呼叫：暫停、關檔並存進度，最多等 timeout_ms；逾時回 false */
+bool PrepareStandby(uint32_t timeout_ms);
+
 Status GetStatus();
 
 }  // namespace Audiobook

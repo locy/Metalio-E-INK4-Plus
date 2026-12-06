@@ -54,6 +54,8 @@ struct Shared {
     int64_t seek_ms = 0;            // 累積的相對跳轉
     int chapter = 0;                // 累積的章節移動
     bool restart = false;
+    bool standby_req = false;       // 待機流程要求：關 SD 前先暫停、關檔、存進度
+    bool standby_done = false;
     Status status;
 };
 
@@ -309,13 +311,32 @@ private:
         int64_t seek = 0;
         int chapter = 0;
         bool restart = false;
+        bool prepare_standby = false;
         {
             std::lock_guard<std::mutex> lock(g.mu);
+            std::swap(prepare_standby, g.standby_req);
             next.swap(g.open);
             playing_ = g.want_play;
             std::swap(seek, g.seek_ms);
             std::swap(chapter, g.chapter);
             std::swap(restart, g.restart);
+        }
+        if (prepare_standby) {
+            // SD 仍准入：先關檔存進度，之後的待機判斷就不會在 SD 關閉後才存而失敗
+            {
+                // 待切換的書與尚未套用的跳轉放回去，醒來後照常處理
+                std::lock_guard<std::mutex> lock(g.mu);
+                if (next && !g.open) g.open.swap(next);
+                g.seek_ms += seek;
+                g.chapter += chapter;
+                g.restart = g.restart || restart;
+            }
+            Idle();
+            if (playing_) Stop("待機中已暫停");
+            Publish();
+            std::lock_guard<std::mutex> lock(g.mu);
+            g.standby_done = true;
+            return;
         }
         if (next) Load(std::move(*next));
         if (!book_) return;
@@ -665,6 +686,26 @@ void Restart() {
         g.chapter = 0;
     }
     Wake();
+}
+
+bool PrepareStandby(uint32_t timeout_ms) {
+    if (!g_task) return true;
+    {
+        std::lock_guard<std::mutex> lock(g.mu);
+        g.standby_req = true;
+        g.standby_done = false;
+    }
+    Wake();
+    const int64_t deadline = esp_timer_get_time() + int64_t(timeout_ms) * 1000;
+    while (esp_timer_get_time() < deadline) {
+        {
+            std::lock_guard<std::mutex> lock(g.mu);
+            if (g.standby_done) return true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    ESP_LOGW(TAG, "operation=prepare_standby result=timeout ms=%u", static_cast<unsigned>(timeout_ms));
+    return false;
 }
 
 Status GetStatus() {

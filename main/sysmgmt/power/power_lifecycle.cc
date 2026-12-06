@@ -18,6 +18,7 @@
 #include "sysmgmt/power/standby_presentation.h"
 #include "infra/network/wifi_radio.h"
 #include "boards/common/bluetooth/ble_page_turner.h"
+#include "business/audiobook/audiobook_player.h"
 #include "boards/common/board/board.h"
 #include "boards/common/board/dual_network_board.h"
 #include "boards/common/board/nt26_board.h"
@@ -232,6 +233,8 @@ void PowerLifecyclePauseStandbyActivities() {
     UiPauseWallpaperDecode(true);
     BlePageTurnerSetStandby(true);
     UiPauseStandbyApplications();
+    // 有聲書播放器不屬於頁面生命週期：在 SD 關閉前讓它暫停並存好進度
+    Audiobook::PrepareStandby(2000);
     // Stop the log producer before closing admission. Existing file handles and
     // the explicitly permitted standby decoder finish before SD is removed.
     SdLogWriter_OnSdUnmounting();
