@@ -3,13 +3,14 @@
 #include <memory>
 
 enum class ChatCloudProvider;
-enum class ConversationSettingsOperation { QueryTts, SaveTts, SaveProvider };
+enum class ConversationSettingsOperation { QueryTts, SaveTts, SaveProvider, QueryRate, SaveRate };
 
 struct ConversationSettingsResult {
     ConversationSettingsOperation operation = ConversationSettingsOperation::QueryTts;
     std::atomic<bool> completed{false}; // 发布后读取操作结果
     bool ok = false;
     bool enabled = true;
+    int rate = 0;  // 語速百分比：-25 慢／0 正常／25 快
     char error[96] = {};
 };
 
@@ -23,6 +24,10 @@ ConversationSettingsRequest ConversationSettingsSaveTts(bool enabled);
 
 /** @brief 保存云服务选择，成功提交后请求重启；离页不影响保存收尾。 */
 ConversationSettingsRequest ConversationSettingsSaveProvider(ChatCloudProvider provider);
+
+/** @brief 查詢／儲存語速（存在自架後端 device-state，xiaozhi-server 開語音通道時套用）。 */
+ConversationSettingsRequest ConversationSettingsQueryRate();
+ConversationSettingsRequest ConversationSettingsSaveRate(int rate);
 
 /** @brief 获取尚未完成的操作，重新进入的页面可继续展示其状态。 */
 ConversationSettingsRequest ConversationSettingsCurrent();

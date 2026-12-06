@@ -327,6 +327,8 @@ public:
 
     /** @brief 一次读取进度及累计、今日秒数，优先使用待执行快照，其次读取正式或可恢复记录 */
     static ProgressPeek PeekProgress(const char* book_path);
+    /** 等待已排入的 .pos 寫入全部落地（關機前用）；逾時回 false */
+    static bool WaitProgressWritesIdle(uint32_t timeout_ms);
 
     /** @brief 获取内存中已结算的累计阅读秒数，活动计时段需先停止或保存才能计入 */
     uint32_t ReadingSeconds() const {

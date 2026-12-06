@@ -19,7 +19,9 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                               std::function<void(const std::string&)> send);
 
 /**
- * @brief 語音朗讀游標若有尚未寫入 .pos 的進度，排到背景補寫；對話結束（音訊已釋放）時呼叫
+ * @brief 語音朗讀游標若有尚未寫入 .pos 的進度，排到背景補寫；對話結束、關機前呼叫
+ * @param wait_ms 0＝不等；>0 時最多等這麼久直到 .pos 落地（關機用）
+ * @return 無待寫或已寫入（wait_ms=0 時為已排入）回 true
  * @note 失敗不重試，留待下次語音朗讀時再寫。
  */
-void VoiceReaderFlushPending();
+bool VoiceReaderFlushPending(uint32_t wait_ms = 0);

@@ -21,6 +21,7 @@ static constexpr int kHttpTimeoutMs = 15000;
 static std::mutex s_mutex;
 static std::weak_ptr<ConversationSettingsResult> s_request;
 static std::weak_ptr<ConversationSettingsResult> s_provider_request;
+static std::weak_ptr<ConversationSettingsResult> s_rate_request;
 
 static bool ParseTtsEnabled(const std::string& body, bool* enabled_out, std::string& err_out) {
     if (enabled_out == nullptr) {
@@ -52,7 +53,7 @@ static bool ParseTtsEnabled(const std::string& body, bool* enabled_out, std::str
 }
 
 static bool HttpJson(const char* method, const std::string& url, const char* body_in, std::string& body_out,
-                     std::string& err_out) {
+                     std::string& err_out, int* status_out = nullptr) {
     body_out.clear();
     if (url.empty()) {
         err_out = LangString_SETTINGS_CONV_REQUEST_FAIL;
@@ -89,6 +90,9 @@ static bool HttpJson(const char* method, const std::string& url, const char* bod
     const int status = http->GetStatusCode();
     body_out = http->ReadAll();
     http->Close();
+    if (status_out != nullptr) {
+        *status_out = status;
+    }
     if (status < 200 || status >= 300) {
         ESP_LOGW(TAG, "operation=tts stage=response status=%d", status);
         err_out = body_out.empty() ? ("HTTP " + std::to_string(status)) : LangString_SETTINGS_CONV_REQUEST_FAIL;
@@ -139,10 +143,50 @@ static void RunTtsRequest(ConversationSettingsResult& result, bool enabled) {
     }
 }
 
+// 語速存在自架後端 device-state（key=tts_rate），語音指令「講慢一點」寫的也是這個值。
+static void RunRateRequest(ConversationSettingsResult& result, int rate) {
+    PowerNeedHold hold(PowerNeed::OtaDownload);
+    std::string body;
+    std::string error;
+    const std::string url = ApiHasHost() ? std::string(kApiHost) + "/device-state/tts_rate" : std::string();
+    if (!Board::GetInstance().EnsureNetworkReady()) {
+        error = LangString_SETTINGS_CONV_NET_NOT_READY;
+    } else {
+        char request[32];
+        std::snprintf(request, sizeof(request), "{\"value\":%d}", rate);
+        const bool save = result.operation == ConversationSettingsOperation::SaveRate;
+        int status = 0;
+        const bool ok = HttpJson(save ? "PUT" : "GET", url, save ? request : nullptr, body, error, &status);
+        if (!ok && status == 404) {
+            result.ok = true;  // 沒存過＝正常語速
+            result.rate = 0;
+            return;
+        }
+        if (ok) {
+            cJSON* root = cJSON_Parse(body.c_str());
+            const cJSON* value = root ? cJSON_GetObjectItem(root, "value") : nullptr;
+            result.ok = cJSON_IsNumber(value);
+            result.rate = result.ok ? value->valueint : 0;
+            cJSON_Delete(root);
+            if (!result.ok) {
+                error = LangString_SETTINGS_CONV_PARSE_FAIL;
+            }
+        }
+    }
+    if (!result.ok) {
+        std::snprintf(result.error, sizeof(result.error), "%s",
+                      error.empty() ? LangString_SETTINGS_CONV_REQUEST_FAIL : error.c_str());
+    }
+}
+
 static ConversationSettingsRequest SubmitSettings(ConversationSettingsOperation operation, bool enabled,
-                                                  ChatCloudProvider provider) try {
+                                                  ChatCloudProvider provider, int rate = 0) try {
     std::lock_guard<std::mutex> lock(s_mutex);
-    auto& pending = operation == ConversationSettingsOperation::SaveProvider ? s_provider_request : s_request;
+    const bool rate_op = operation == ConversationSettingsOperation::QueryRate ||
+                         operation == ConversationSettingsOperation::SaveRate;
+    auto& pending = operation == ConversationSettingsOperation::SaveProvider ? s_provider_request
+                    : rate_op                                                ? s_rate_request
+                                                                             : s_request;
     const auto active = pending.lock();
     if (active && !active->completed.load(std::memory_order_acquire)) {
         return {};
@@ -150,14 +194,17 @@ static ConversationSettingsRequest SubmitSettings(ConversationSettingsOperation 
     auto result = std::make_shared<ConversationSettingsResult>();
     result->operation = operation;
     const TaskDomain domain = operation == ConversationSettingsOperation::SaveProvider ? TaskDomain::Storage
-                              : ChatCloudUsesXiaozhiProtocol() ? TaskDomain::Voice : TaskDomain::NetworkIo;
-    if (!TaskExecutor::Schedule([result, enabled, provider] {
+                              : rate_op || !ChatCloudUsesXiaozhiProtocol()        ? TaskDomain::NetworkIo
+                                                                                  : TaskDomain::Voice;
+    if (!TaskExecutor::Schedule([result, enabled, provider, rate, rate_op] {
         try {
             if (result->operation == ConversationSettingsOperation::SaveProvider) {
                 result->ok = ChatCloudSaveProvider(provider);
                 if (!result->ok) {
                     std::snprintf(result->error, sizeof(result->error), "%s", LangString_SETTINGS_SCREEN_MARGIN_SAVE_FAILED);
                 }
+            } else if (rate_op) {
+                RunRateRequest(*result, rate);
             } else {
                 RunTtsRequest(*result, enabled);
             }
@@ -193,6 +240,14 @@ ConversationSettingsRequest ConversationSettingsSaveTts(bool enabled) {
 
 ConversationSettingsRequest ConversationSettingsSaveProvider(ChatCloudProvider provider) {
     return SubmitSettings(ConversationSettingsOperation::SaveProvider, false, provider);
+}
+
+ConversationSettingsRequest ConversationSettingsQueryRate() {
+    return SubmitSettings(ConversationSettingsOperation::QueryRate, false, kChatCloudDefaultProvider);
+}
+
+ConversationSettingsRequest ConversationSettingsSaveRate(int rate) {
+    return SubmitSettings(ConversationSettingsOperation::SaveRate, false, kChatCloudDefaultProvider, rate);
 }
 
 ConversationSettingsRequest ConversationSettingsCurrent() {

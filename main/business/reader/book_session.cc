@@ -1265,6 +1265,22 @@ bool BookSession::SaveProgress() {
     return ok;
 }
 
+bool BookSession::WaitProgressWritesIdle(uint32_t timeout_ms) {
+    const int64_t deadline = esp_timer_get_time() + int64_t(timeout_ms) * 1000;
+    for (;;) {
+        {
+            std::lock_guard<std::mutex> lock(progress_write_mu);
+            if (!progress_writer_running && progress_writes.empty() && progress_inflight == nullptr) {
+                return true;
+            }
+        }
+        if (esp_timer_get_time() >= deadline) {
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
 int BookSession::PeekReadingProgressX10(const char* book_path) {
     if (book_path == nullptr || book_path[0] == '\0') {
         return -1;

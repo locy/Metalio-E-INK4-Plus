@@ -7,6 +7,7 @@
 #include <freertos/task.h>
 #include <wifi_station.h>
 #include "business/app_store/app_network.h"
+#include "business/mcp_tool/mcp_tools.h"
 #include "infra/tasks/task_create.h"
 #include "ui/common/drawing/adapter/epd_refresh.h"
 #include "business/network/wifi_setup.h"
@@ -86,6 +87,9 @@ static void PowerOffTask(void*) {
         const auto sd = power_hw_sd_restore();
         if (sd != ESP_OK) {
             ESP_LOGW(TAG, "operation=power_off stage=sd_restore code=%d; default wallpaper", static_cast<int>(sd));
+        } else {
+            // 對話與網路已停、RAM 回升：補寫語音朗讀尚未存成的進度，否則關機後會退回舊頁
+            VoiceReaderFlushPending(5000);
         }
         auto* display = LVAdapterDisplay::Instance();
         const int64_t deadline = esp_timer_get_time() + 10000000;

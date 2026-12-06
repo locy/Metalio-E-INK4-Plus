@@ -5,7 +5,6 @@
 
 inline const char* const kApiDefaultAppStoreUrl = cloudzao_app_store_url;
 inline const char* const kApiHost = cloudzao_host;
-inline const char* const kApiDefaultOtaUrl = cloudzao_ota_url;
 inline const char* const kApiBookToolsUrl = cloudzao_book_tools_url;
 
 inline const char* const kApiSinicloudToken = cloudzao_path_sinicloud_token;
@@ -35,9 +34,13 @@ inline bool ApiHasHost() {
     return kApiHost[0] != '\0';
 }
 
-// OTA URL is set when available.
+// 韌體更新檢查網址：原廠雲端未設定時改用小智 OTA（自架 xiaozhi-server 依 data/bin 下發韌體）
+inline const char* ApiFirmwareOtaUrl() {
+    return cloudzao_ota_url[0] != '\0' ? cloudzao_ota_url : xiaozhi_ota_url;
+}
+
 inline bool ApiHasDefaultOtaUrl() {
-    return kApiDefaultOtaUrl[0] != '\0';
+    return ApiFirmwareOtaUrl()[0] != '\0';
 }
 
 // Return empty string when host or path is unavailable.

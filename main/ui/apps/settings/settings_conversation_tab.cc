@@ -15,14 +15,20 @@
 struct SettingsConversationUi {
     lv_obj_t* toggle = nullptr;
     lv_obj_t* status_lbl = nullptr;
+    lv_obj_t* rate_rows[3] = {};
     bool alive = false;
     bool known = false;
     bool enabled = true;
+    bool rate_known = false;
+    int rate = 0;
 };
+
+static constexpr int kRates[3] = {-25, 0, 25};  // 慢／正常／快，與 xiaozhi-server speech_rate.LEVELS 一致
 
 static SettingsConversationUi s_ui;
 static UiPageLifecycle s_page;
 static ConversationSettingsRequest s_request;
+static ConversationSettingsRequest s_rate_request;
 
 static bool TtsBusy() {
     return s_request && !s_request->completed.load(std::memory_order_acquire);
@@ -46,9 +52,39 @@ static void RefreshOptions() {
         lv_obj_set_state(s_ui.toggle, LV_STATE_CHECKED, s_ui.known && s_ui.enabled);
         lv_obj_set_state(s_ui.toggle, LV_STATE_DISABLED, TtsBusy() || !s_ui.known);
     }
+    for (int i = 0; i < 3; ++i) {
+        if (s_ui.rate_rows[i]) {
+            SettingsSetListRowCurrent(s_ui.rate_rows[i], s_ui.rate_known && s_ui.rate == kRates[i]);
+        }
+    }
+}
+
+static void PollRate() {
+    if (!s_rate_request || !s_rate_request->completed.load(std::memory_order_acquire)) {
+        return;
+    }
+    auto result = std::move(s_rate_request);
+    if (result->ok) {
+        s_ui.rate_known = true;
+        s_ui.rate = result->rate;
+        SetStatus("");
+    } else {
+        SetStatus(result->error[0] ? result->error : LangString_SETTINGS_CONV_REQUEST_FAIL);
+    }
+    RefreshOptions();
+}
+
+static void OnRateClicked(lv_event_t* event) {
+    const int rate = kRates[reinterpret_cast<intptr_t>(lv_event_get_user_data(event))];
+    if (s_rate_request || (s_ui.rate_known && s_ui.rate == rate)) {
+        return;
+    }
+    s_rate_request = ConversationSettingsSaveRate(rate);
+    SetStatus(s_rate_request ? LangString_SETTINGS_CONV_CONNECTING : LangString_SETTINGS_CONV_BUSY);
 }
 
 static void PollConversationSettings() {
+    PollRate();
     if (!s_request || !s_request->completed.load(std::memory_order_acquire)) {
         return;
     }
@@ -91,6 +127,14 @@ void SettingsConversationTab_Build(lv_obj_t* page) {
     auto* speech = SettingsCreateListGroup(section);
     s_ui.toggle = SettingsCreateToggle(speech, LangString_SETTINGS_CONV_TITLE, OnOptionClicked);
 
+    auto* rate_section = SettingsCreateSection(page, LangString_SETTINGS_CONV_RATE);
+    auto* rate_group = SettingsCreateListGroup(rate_section);
+    const char* rate_names[3] = {LangString_SETTINGS_CONV_RATE_SLOW, LangString_SETTINGS_CONV_RATE_NORMAL,
+                                 LangString_SETTINGS_CONV_RATE_FAST};
+    for (int i = 0; i < 3; ++i) {
+        s_ui.rate_rows[i] = SettingsCreateListRow(rate_group, rate_names[i], "", OnRateClicked, i, false);
+    }
+
     s_ui.status_lbl = lv_label_create(section);
     lv_label_set_text(s_ui.status_lbl, "");
     lv_obj_add_flag(s_ui.status_lbl, LV_OBJ_FLAG_HIDDEN);
@@ -114,6 +158,7 @@ void SettingsConversationTab_Build(lv_obj_t* page) {
 void SettingsConversationTab_Reset() {
     s_page.Unbind();
     s_request.reset();
+    s_rate_request.reset();
     s_ui = {};
 }
 
@@ -124,6 +169,9 @@ void SettingsConversationTab_OnActivated() {
     s_request = ConversationSettingsCurrent();
     if (!s_request) {
         s_request = ConversationSettingsQueryTts();
+    }
+    if (!s_rate_request) {
+        s_rate_request = ConversationSettingsQueryRate();
     }
     SetStatus(s_request ? LangString_SETTINGS_CONV_CONNECTING : LangString_SETTINGS_CONV_BUSY);
     RefreshOptions();

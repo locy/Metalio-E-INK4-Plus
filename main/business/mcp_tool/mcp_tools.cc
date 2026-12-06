@@ -4,6 +4,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <atomic>
+#include <esp_timer.h>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -166,6 +168,7 @@ struct ReaderSnapshot {
     bool image_only = false;
     bool selected = false;  // true：語音選中的書；false：最近閱讀的書
     bool at_end = false;    // 已無下一頁
+    bool chapter_changed = false;  // next 翻頁後章名與翻頁前不同（兩者皆非空才算）
 };
 
 static void CollectPageText(const Page& page, ReaderSnapshot& out) {
@@ -247,6 +250,7 @@ static void ReadVoiceBook(ReaderDirection dir, bool want_text, ReaderSnapshot& o
     bool moved = false;
     if (dir == ReaderDirection::kNext) {
         const ReaderAnchor before = session->CaptureLayoutAnchor();
+        const std::string before_chapter = session->CurrentTocTitle();
         if (!session->HasNextPage() || !session->NextPage()) {
             session->DiscardCloseProgress();
             session->Close();
@@ -254,6 +258,9 @@ static void ReadVoiceBook(ReaderDirection dir, bool want_text, ReaderSnapshot& o
             return;
         }
         moved = true;
+        // ponytail: 章名比對；結構掃描中的單頁預覽可能拿不到章名，這時只念到書尾或被打斷才停
+        const std::string after_chapter = session->CurrentTocTitle();
+        out.chapter_changed = !before_chapter.empty() && !after_chapter.empty() && after_chapter != before_chapter;
         if (before.valid) {
             if (history.size() == kVoiceHistoryMax) {
                 history.erase(history.begin());
@@ -319,26 +326,44 @@ static void ReadVoiceBook(ReaderDirection dir, bool want_text, ReaderSnapshot& o
     }
 }
 
-void VoiceReaderFlushPending() {
+bool VoiceReaderFlushPending(uint32_t wait_ms) {
     {
         std::lock_guard<std::mutex> lock(s_voice.mu);
         if (!s_voice.cursor_pending) {
-            return;
+            return true;
         }
     }
-    // 對話結束、音訊釋放後內部 RAM 回升，補寫 .pos；失敗就留待下次語音朗讀再寫。
+    // 內部 RAM 回升後補寫 .pos；失敗就留待下次語音朗讀再寫。
+    auto done = std::make_shared<std::atomic<bool>>(false);
     if (!TaskExecutor::Schedule(
-            [] {
+            [done] {
                 try {
                     ReaderSnapshot snap;
                     ReadVoiceBook(ReaderDirection::kStay, false, snap);
                 } catch (const std::bad_alloc&) {
                     ESP_LOGE("McpReader", "voice progress flush failed result=no_memory");
                 }
+                done->store(true);
             },
             TaskDomain::Image)) {
         ESP_LOGW("McpReader", "voice progress flush not scheduled; retry on next voice read");
+        return false;
     }
+    if (wait_ms == 0) {
+        return true;
+    }
+    const int64_t deadline = esp_timer_get_time() + int64_t(wait_ms) * 1000;
+    while (!done->load() && esp_timer_get_time() < deadline) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    const int64_t left_ms = (deadline - esp_timer_get_time()) / 1000;
+    bool ok = done->load() && left_ms > 0 && BookSession::WaitProgressWritesIdle(uint32_t(left_ms));
+    {
+        std::lock_guard<std::mutex> lock(s_voice.mu);
+        ok = ok && !s_voice.cursor_pending;
+    }
+    ESP_LOGI("McpReader", "voice progress flush result=%s", ok ? "saved" : "failed");
+    return ok;
 }
 
 // ---- 書庫：沿用書架搜尋的遞迴目錄分頁（SdDirectoryPage），不另寫掃檔 ----
@@ -785,10 +810,16 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                    });
 
     // 回傳純文字，由 xiaozhi-server patch 直接交 TTS（Action.RESPONSE），不經 LLM 改寫。
+    // 回 JSON：text（要念的字）、chapter_end、book_end；mode=chapter 時伺服器據此自動翻頁連續念。
     server.AddTool("self.reader.read_page", LangLiteral_MCP_TOOL_READER_READ_PAGE,
-                   PropertyList({Property("direction", kPropertyTypeString, std::string("stay"))}),
+                   PropertyList({Property("direction", kPropertyTypeString, std::string("stay")),
+                                 Property("mode", kPropertyTypeString, std::string("page"))}),
                    [](const PropertyList& properties) -> ReturnValue {
                        const std::string d = properties["direction"].value<std::string>();
+                       const std::string mode = properties["mode"].value<std::string>();
+                       if (mode != "page" && mode != "chapter") {
+                           throw std::invalid_argument("mode must be page or chapter");
+                       }
                        ReaderDirection dir = ReaderDirection::kStay;
                        if (d == "next") {
                            dir = ReaderDirection::kNext;
@@ -801,10 +832,25 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                        if (!RunVoiceRead(dir, true, snap)) {
                            throw std::runtime_error("reader busy");
                        }
+                       cJSON* json = NewJsonObject();
+                       cJSON_AddStringToObject(json, "mode", mode.c_str());
                        if (!snap.open) {
-                           return snap.message;
+                           // 開書失敗或已在書尾／書首：只念說明，連續朗讀到此為止
+                           cJSON_AddStringToObject(json, "text", snap.message.c_str());
+                           cJSON_AddBoolToObject(json, "chapter_end", true);
+                           cJSON_AddBoolToObject(json, "book_end", true);
+                           return json;
                        }
-                       std::string text = snap.image_only ? std::string(LangLiteral_MCP_READER_IMAGE_PAGE) : snap.text;
+                       std::string text;
+                       if (mode == "chapter" && snap.chapter_changed) {
+                           // 已翻進下一章：不念，進度停在新章第一頁，下次「繼續念」從這章開始
+                           cJSON_AddStringToObject(json, "text", "");
+                           cJSON_AddBoolToObject(json, "chapter_end", true);
+                           cJSON_AddBoolToObject(json, "book_end", false);
+                           cJSON_AddStringToObject(json, "chapter", snap.chapter.c_str());
+                           return json;
+                       }
+                       text = snap.image_only ? std::string(LangLiteral_MCP_READER_IMAGE_PAGE) : snap.text;
                        if (text.empty()) {
                            text = LangLiteral_MCP_READER_IMAGE_PAGE;
                        }
@@ -812,7 +858,11 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                            text += "\n";
                            text += LangLiteral_MCP_READER_BOOK_END;
                        }
-                       return text;
+                       cJSON_AddStringToObject(json, "text", text.c_str());
+                       cJSON_AddStringToObject(json, "chapter", snap.chapter.c_str());
+                       cJSON_AddBoolToObject(json, "chapter_end", snap.at_end);
+                       cJSON_AddBoolToObject(json, "book_end", snap.at_end);
+                       return json;
                    });
 
     server.AddTool("self.reader.list_books", LangLiteral_MCP_TOOL_READER_LIST_BOOKS, PropertyList(),

@@ -27,7 +27,7 @@
 
 static constexpr const char* TAG = "DeviceConfig";
 static std::string FirmwareConfigurationUrl() {
-    return ApiHasDefaultOtaUrl() ? kApiDefaultOtaUrl : std::string();
+    return ApiFirmwareOtaUrl();
 }
 
 DeviceConfigClient::DeviceConfigClient(std::function<bool()> cancelled, CloudConfiguration configuration)
