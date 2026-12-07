@@ -883,4 +883,3 @@ extern const char* LangString_ASSISTANT_HOW_CAN_I_HELP_YOU;
 extern const char* LangString_COMMON_WIFI;
 extern const char* LangString_COMMON_CELLULAR_4G;
 extern const char* LangString_COMMON_VCOM;
-extern const char* LangString_WORKBUDDY_TITLE;

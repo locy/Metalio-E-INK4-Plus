@@ -18,7 +18,6 @@
 #include "assets/lang_reader.h"
 #include "assets/lang_screen.h"
 #include "assets/lang_wallpaper.h"
-#include "assets/lang_workbuddy.h"
 #include "infra/storage/settings.h"
 #include "business/weather/weather_cache.h"
 
@@ -374,174 +373,10 @@ static bool s_language_writer = false;            // 同时只运行一个语言
       "Dither comparison: black and white pixels simulate gray levels.")                                                                                                                   \
     X(SETTINGS_DISPLAY_RETEST_HINT, "可重複點選測試；NEXT 重測，PREV 返回。",                                                                                                              \
       "Tap to repeat. NEXT retests; PREV goes back.")                                                                                                                                      \
-    X(WB_STATUS_QUERYING, "（狀態查詢中）", "(Checking)")                                                                                                                                  \
-    X(WB_STATUS_FAILED, "（查詢失敗）", "(Check failed)")                                                                                                                                  \
-    X(WB_STATUS_ONLINE, "（線上）", "(Online)")                                                                                                                                            \
-    X(WB_STATUS_OFFLINE, "（離線）", "(Offline)")                                                                                                                                          \
-    X(WB_STATUS_UNKNOWN, "（未知）", "(Unknown)")                                                                                                                                          \
-    X(WB_AUTH_CHECKING, "正在檢查 WorkBuddy 授權…", "Checking WorkBuddy authorization...")                                                                                                 \
-    X(WB_SYNC_MESSAGES, "同步訊息", "Sync messages")                                                                                                                                       \
-    X(WB_REFRESHING, "重新整理中", "Refreshing")                                                                                                                                               \
-    X(WB_AUTH_SAVED_CHECKING, "裝置授權已儲存，正在確認電腦連線…",                                                                                                                         \
-      "Authorization saved. Checking the computer connection...")                                                                                                                          \
-    X(WB_CONNECTED, "電腦已連線，可以開始使用。", "Computer connected. Ready to use.")                                                                                                     \
-    X(WB_BOUND_OFFLINE, "裝置已繫結，電腦暫未連線。\n請在電腦開啟對應帳號的 WorkBuddy，連線後從選單「同步訊息」重試。",                                                                      \
-      "Device linked; computer is offline.\nOpen WorkBuddy on your computer with the linked account, then choose Sync messages from the menu.")                                            \
-    X(WB_BOUND_CONNECT_FAILED, "裝置已繫結，暫時無法連線電腦：\n", "Device linked. Cannot connect to the computer:\n")                                                                     \
-    X(WB_RELINK_HINT, "\n\n處理提示中的問題後，再點選右上角選單「重新繫結」。",                                                                                                              \
-      "\n\nResolve the issue, then choose Relink from the top-right menu.")                                                                                                                \
-    X(WB_SYNC_RETRY_HINT, "\n\n無需重複掃描 QR Code，可從選單「同步訊息」重試。",                                                                                                                    \
-      "\n\nChoose Sync messages from the menu to retry. No need to scan again.")                                                                                                           \
-    X(WB_QR_GENERATING, "正在產生新的授權QR Code…", "Generating a new authorization code...")                                                                                               \
-    X(WB_SCAN_FRIEND, "請朋友掃描 QR Code，用自己的帳號完成授權",                                                                                                                                  \
-      "Ask your friend to scan and authorize with their own account.")                                                                                                                     \
-    X(WB_SCAN_AUTHORIZE, "請用手機掃描 QR Code登入並授權", "Scan with your phone to sign in and authorize.")                                                                                       \
-    X(WB_AUTH_INCOMPLETE, "授權未完成，請重新整理QR Code重試", "Authorization incomplete. Refresh the code and retry.")                                                                         \
-    X(WB_QR_EXPIRED, "QR Code已過期，請點選重新整理", "Code expired. Tap Refresh.")                                                                                                             \
-    X(WB_AUTH_RECONNECTING, "網路暫時中斷，正在重新查詢授權…",                                                                                                                             \
-      "Connection interrupted. Checking authorization again...")                                                                                                                           \
-    X(WB_AUTHORIZE_PHONE, "請在手機上完成騰訊 WorkBuddy 授權",                                                                                                                             \
-      "Complete Tencent WorkBuddy authorization on your phone.")                                                                                                                           \
-    X(WB_WAIT_CLOSE, "正在等待上一次連線關閉…", "Waiting for the previous connection to close...")                                                                                         \
-    X(WB_WAIT_MEMORY, "記憶體不足，正在等待資源釋放…", "Not enough memory. Waiting for resources...")                                                                                        \
-    X(WB_RELINK_PREPARING, "正在準備重新繫結…", "Preparing to relink...")                                                                                                                  \
-    X(WB_LINK_CHECKING, "正在檢查繫結，請稍候…", "Checking device link. Please wait...")                                                                                                   \
-    X(WB_REPLY_INTERRUPTED, "助理指令已受理，但自動讀取中斷：\n",                                                                                                                          \
-      "Request accepted, but reply retrieval was interrupted:\n")                                                                                                                          \
-    X(WB_TASK_CONTINUES_HINT, "\n\n助理任務可能繼續執行。可從選單「同步訊息」檢視，請勿重複傳送同一指令。",                                                                                  \
-      "\n\nThe task may still be running. Choose Sync messages to check. Avoid sending the same request again.")                                                                           \
-    X(WB_REPLY_TIMEOUT,                                                                                                                                                                    \
-      "助理指令已受理，三分鐘內暫未讀到回覆。助理任務仍可能繼續執行，稍後可從選單「同步訊息」檢視，請勿重複傳送同一指令。",                                                                  \
-      "Request accepted, but no reply received within three minutes. The task may still be running. Choose Sync messages later to check. Avoid sending the same request again.")           \
-    X(WB_RECORDING_CANCELLED, "錄音已取消", "Recording cancelled")                                                                                                                         \
     X(AUDIO_MODULE_INIT_FAILED, "音訊模組初始化失敗，請檢查模組連線後重新啟動裝置",                                                                                                            \
       "Audio module initialization failed. Check the connection and restart the device.")                                                                                                  \
     X(AUDIO_MODULE_NOT_READY, "音訊模組尚未就緒，請稍後重試", "Audio module is not ready. Try again shortly.")                                                                             \
-    X(WB_RECORDING_TASK_BUSY, "錄音任務暫忙，請稍後重試", "Recording is busy. Try again shortly.")                                                                                         \
-    X(WB_SEND_UNCONFIRMED_HINT, "\n\n傳送結果尚未確認，請先檢視助理訊息，避免重複傳送同一指令。",                                                                                          \
-      "\n\nDelivery is unconfirmed. Check assistant messages before sending the request again.")                                                                                           \
-    X(WB_RECOGNITION_INCOMPLETE_HINT, "\n\n本次辨識未完成，指令未傳送到電腦。",                                                                                                            \
-      "\n\nRecognition did not finish. The request was not sent to the computer.")                                                                                                         \
-    X(WB_PREVIOUS_CLOSING, "上一輪連線正在關閉，請稍後再試", "The previous connection is closing. Try again shortly.")                                                                     \
-    X(WB_CONTEXT_MEMORY, "請求上下文記憶體不足，請稍後再試", "Not enough memory for the request. Try again shortly.")                                                                        \
-    X(WB_TASK_MEMORY, "語音或訊息任務記憶體不足，請稍後再試",                                                                                                                                \
-      "Not enough memory for voice or messages. Try again shortly.")                                                                                                                       \
-    X(WB_HOLD_TO_SPEAK_HINT, "請持續按住，看到傾聽波形後再說話（至少半秒）",                                                                                                               \
-      "Keep holding. Speak after the listening waveform appears (at least half a second).")                                                                                                \
-    X(WB_RECORDING_FINISH_BUSY, "錄音收尾任務暫忙，請稍後重試", "Recording is finishing. Try again shortly.")                                                                              \
-    X(WB_MINUTE_SUFFIX, " 分鐘", " min")                                                                                                                                                   \
-    X(WB_SECOND_SUFFIX, " 秒", " sec")                                                                                                                                                     \
-    X(WB_CONFIRM_PHONE, "請在手機上確認繫結", "Confirm the device link on your phone.")                                                                                                    \
-    X(WB_QR_VALIDITY_PREFIX, "手機掃描 QR Code繫結助理\nQR Code有效期 ",                                                                                                                            \
-      "Scan with your phone to link the assistant\nCode valid for ")                                                                                                                       \
-    X(WB_QR_FAILED, "QR Code產生失敗，請點選重新整理重試。", "Cannot generate code. Tap Refresh to retry.")                                                                                     \
-    X(WB_QR_DISPLAY_FAILED, "QR Code暫時無法顯示", "Cannot display the code")                                                                                                               \
-    X(WB_RELINK_WAIT, "正在準備重新繫結，請稍候…", "Preparing to relink. Please wait...")                                                                                                  \
-    X(WB_RECOGNIZING, "正在辨識…", "Recognizing...")                                                                                                                                       \
-    X(WB_SYNCING, "正在同步訊息…", "Syncing messages...")                                                                                                                                  \
-    X(WB_SENDING, "正在傳送…", "Sending...")                                                                                                                                               \
-    X(WB_PROCESSING, "助理正在處理…", "Assistant is working...")                                                                                                                           \
-    X(WB_NO_MESSAGES, "暫無可同步的文字訊息", "No text messages to sync")                                                                                                                  \
-    X(WB_SYNCED, "訊息已同步", "Messages synced")                                                                                                                                          \
-    X(WB_LAYOUT_FAILED, "訊息排版失敗，請稍後重試", "Cannot lay out messages. Try again shortly.")                                                                                         \
-    X(WB_RELINK, "重新繫結", "Relink")                                                                                                                                                     \
-    X(WB_RELINK_TITLE, "重新繫結助理帳號？", "Relink the assistant account?")                                                                                                              \
-    X(WB_RELINK_WARNING, "新帳號授權成功前，保留原繫結。已提交的任務可能繼續執行。",                                                                                                       \
-      "The current link is kept until the new account is authorized. Submitted tasks may continue running.")                                                                               \
-    X(WB_RELINK_CANCEL, "暫不更換", "Keep current")                                                                                                                                        \
-    X(WB_RELINK_CONTINUE, "繼續繫結", "Continue")                                                                                                                                          \
-    X(WB_SCAN_LINK, "請使用手機掃描 QR Code繫結", "Scan with your phone to link the device.")                                                                                                      \
-    X(WB_STOPPED_HINT, "本次錄音或等待已停止。已提交的任務可能繼續執行，可同步訊息檢視。",                                                                                                 \
-      "Recording or waiting stopped. Submitted tasks may continue running. Sync messages to check.")                                                                                       \
-    X(WB_STOPPED, "已停止錄音或等待，可繼續對話", "Recording or waiting stopped. You can continue chatting.")                                                                              \
-    X(WB_WELCOME_READY, "已經準備好了，隨時可以開始對話。", "Ready whenever you are. Start a conversation.")                                                                               \
-    X(WB_WELCOME_TASK, "今天想處理些什麼？我來幫你一起完成。", "What would you like to work on today?")                                                                                    \
-    X(WB_WELCOME_IDEAS, "有什麼想法或安排，都可以說給我聽。", "Tell me about your ideas or plans.")                                                                                        \
-    X(WB_HISTORY_MEMORY, "歷史記憶體不足，請稍後重試", "Not enough memory for chat history. Try again shortly.")                                                                             \
-    X(WB_ME_PREFIX, "我：", "Me: ")                                                                                                                                                        \
-    X(WB_ASSISTANT_PREFIX, "助理：", "Assistant: ")                                                                                                                                        \
     X(AUDIO_SERVICE_START_FAILED, "音訊服務啟動失敗，請稍後重試", "Audio service failed to start. Try again shortly.")                                                                     \
-    X(WB_STORAGE_TASK_BUSY, "裝置儲存任務暫忙，請稍後重試", "Device storage task is busy. Try again shortly.")                                                                             \
-    X(WB_STORAGE_BUSY, "裝置儲存暫忙，請稍後重試", "Device storage is busy. Try again shortly.")                                                                                           \
-    X(WB_ENDPOINT_MISSING, "尚未設定 WorkBuddy 服務位址", "WorkBuddy service address is not configured.")                                                                                  \
-    X(WB_NETWORK_SETTINGS_HINT, "網路未連線，請先在設定中連線網路", "No network. Connect in Settings first.")                                                                              \
-    X(WB_CONNECTION_CREATE_FAILED, "無法建立網路連線，請稍後再試",                                                                                                                         \
-      "Cannot create a network connection. Try again shortly.")                                                                                                                            \
-    X(WB_SERVICE_TIMEOUT, "服務連線失敗或請求逾時，請稍後重試",                                                                                                                            \
-      "Service connection failed or request timed out. Try again shortly.")                                                                                                                \
-    X(WB_RESPONSE_TIMEOUT, "等待服務回應逾時，請稍後重試", "Service response timed out. Try again shortly.")                                                                               \
-    X(WB_RESPONSE_READ_FAILED, "服務回應讀取失敗，請稍後重試", "Cannot read service response. Try again shortly.")                                                                         \
-    X(WB_RESPONSE_TOO_LONG, "服務回應過長，請稍後重試", "Service response is too long. Try again shortly.")                                                                                \
-    X(WB_HTTP_ERROR_PREFIX, "服務暫時不可用（HTTP ", "Service unavailable (HTTP ")                                                                                                         \
-    X(WB_RESPONSE_INVALID, "服務返回異常，請稍後重試", "Invalid service response. Try again shortly.")                                                                                     \
-    X(WB_NO_REPLY, "服務沒有傳回回覆，請稍後重試", "No reply from the service. Try again shortly.")                                                                                        \
-    X(WB_VOICE_ENDPOINT_MISSING, "尚未設定即時語音服務位址", "Live voice service address is not configured.")                                                                              \
-    X(WB_TOKEN_MISSING_SCAN, "裝置授權憑證缺失，請重新掃描 QR Code授權",                                                                                                                           \
-      "Authorization credentials are missing. Scan again to authorize.")                                                                                                                   \
-    X(WB_VOICE_ENDPOINT_INVALID, "即時語音服務位址格式無效", "Invalid live voice service address")                                                                                         \
-    X(WB_RECORDING_BUFFER_MEMORY, "錄音快取記憶體不足，請稍後再試",                                                                                                                          \
-      "Not enough recording buffer memory. Try again shortly.")                                                                                                                            \
-    X(WB_TOKEN_NOT_SAVED, "裝置尚未儲存授權憑證", "No authorization credentials saved on the device")                                                                                      \
-    X(WB_ONLINE_STATUS_INVALID, "服務沒有返回有效的電腦線上狀態",                                                                                                                          \
-      "Service returned no valid computer connection status.")                                                                                                                             \
-    X(WB_AUTH_STATUS_MISSING, "服務未返回裝置授權狀態", "Service returned no device authorization status.")                                                                                \
-    X(WB_SCAN_CANCELLED, "掃描 QR Code請求已取消", "Scan request cancelled")                                                                                                                       \
-    X(WB_RELINK_UNSUPPORTED, "服務暫不支援重新繫結，請聯絡管理員更新服務",                                                                                                                 \
-      "Relinking is unavailable. Ask the administrator to update the service.")                                                                                                            \
-    X(WB_QR_RESPONSE_INVALID, "服務返回的掃描 QR Code資訊無效", "Service returned invalid scan information.")                                                                                      \
-    X(WB_AUTH_SAVE_FAILED, "無法儲存裝置授權，請釋放儲存空間後重試",                                                                                                                       \
-      "Cannot save device authorization. Free storage space and retry.")                                                                                                                   \
-    X(WB_SCAN_SESSION_INVALID, "掃描 QR Code會話無效，請重新整理QR Code", "Invalid scan session. Refresh the code.")                                                                                    \
-    X(WB_AUTH_STATUS_INVALID, "服務返回的授權狀態無效，請重新整理QR Code",                                                                                                                      \
-      "Invalid authorization status. Refresh the code.")                                                                                                                                   \
-    X(WB_TOKEN_SAVE_FAILED, "授權成功但裝置憑證儲存失敗，請重新進入應用重試",                                                                                                              \
-      "Authorized, but credentials could not be saved. Reopen the app and retry.")                                                                                                         \
-    X(WB_ENTER_QUESTION, "請先輸入問題", "Enter a question first.")                                                                                                                        \
-    X(WB_QUESTION_INVALID, "問題過長或包含無效字元，請縮短後重試",                                                                                                                         \
-      "Question is too long or contains invalid characters. Shorten it and retry.")                                                                                                        \
-    X(WB_AUTHORIZE_FIRST, "請先掃描 QR Code登入並授權 WorkBuddy", "Scan to sign in and authorize WorkBuddy first.")                                                                                \
-    X(WB_TEXT_MEMORY, "記憶體不足，暫時無法傳送文字", "Not enough memory to send text.")                                                                                                     \
-    X(WB_MESSAGE_INVALID, "訊息格式不正確，請更新服務後重試", "Invalid message format. Update the service and retry.")                                                                     \
-    X(WB_REQUEST_ID_INVALID, "電腦受理編號無效，無法自動讀取回覆",                                                                                                                         \
-      "Invalid computer request ID. Cannot retrieve replies automatically.")                                                                                                               \
-    X(WB_TOKEN_MISSING, "裝置授權憑證缺失，請重新授權", "Authorization credentials are missing. Authorize again.")                                                                         \
-    X(WB_AUTO_REPLY_UNAVAILABLE, "自動回覆介面尚不可用，請先更新Java服務；可點電腦訊息手動檢視",                                                                                           \
-      "Automatic replies are unavailable. Update the Java service, or sync messages manually.")                                                                                            \
-    X(WB_AUTO_REPLY_MISMATCH, "自動回覆資料與本次受理編號不相符，請稍後手動檢視電腦訊息",                                                                                                  \
-      "Reply does not match this request. Sync messages manually later.")                                                                                                                  \
-    X(WB_VOICE_RESPONSE_FORMAT, "即時語音回應格式異常", "Invalid live voice response format")                                                                                              \
-    X(WB_VOICE_RESPONSE_INVALID, "即時語音回應無效", "Invalid live voice response")                                                                                                        \
-    X(WB_VOICE_SESSION_MISMATCH, "即時語音會話編號不相符", "Live voice session ID mismatch")                                                                                               \
-    X(WB_VOICE_RECOGNITION_FAILED, "即時語音辨識失敗，請重新說話", "Live voice recognition failed. Speak again.")                                                                          \
-    X(WB_VOICE_TEXT_INVALID, "即時辨識文字為空、過長或順序錯誤",                                                                                                                           \
-      "Recognized text is empty, too long or out of order.")                                                                                                                               \
-    X(WB_VOICE_VERSION, "即時語音協議版本不相容，請更新Java服務",                                                                                                                          \
-      "Incompatible live voice protocol. Update the Java service.")                                                                                                                        \
-    X(WB_VOICE_BUFFER_FAILED, "即時錄音緩衝申請失敗", "Cannot allocate live recording buffer")                                                                                             \
-    X(WB_VOICE_NETWORK_HINT, "網路未連線，請重新連線後說話", "No network. Reconnect before speaking.")                                                                                     \
-    X(WB_VOICE_CONNECTION_CREATE, "無法建立即時語音連線", "Cannot create live voice connection")                                                                                           \
-    X(WB_VOICE_TRANSFER_FAILED, "即時語音傳輸異常，請重新說話", "Live voice transfer failed. Speak again.")                                                                                \
-    X(WB_VOICE_CONNECTION_FAILED, "即時語音連線失敗，請檢查Java版本、WebSocket代理和裝置授權",                                                                                             \
-      "Live voice connection failed. Check the Java service version, WebSocket proxy and device authorization.")                                                                           \
-    X(WB_VOICE_EARLY_END, "辨識提前結束，指令未傳送", "Recognition ended early. Request not sent.")                                                                                        \
-    X(WB_VOICE_DISCONNECTED, "語音連線中斷，指令未傳送，請重新說話",                                                                                                                       \
-      "Voice disconnected. Request not sent. Speak again.")                                                                                                                                \
-    X(WB_VOICE_READY_TIMEOUT, "等待語音服務就緒逾時，請稍後重試",                                                                                                                          \
-      "Voice service did not become ready in time. Try again shortly.")                                                                                                                    \
-    X(WB_VOICE_FINAL_TIMEOUT, "等待最終辨識結果逾時，請重新說話", "Final recognition result timed out. Speak again.")                                                                      \
-    X(WB_VOICE_OVERFLOW, "即時音訊待發送緩衝已滿，請檢查網路後重試",                                                                                                                       \
-      "Pending audio buffer is full. Check the network and retry.")                                                                                                                        \
-    X(WB_VOICE_BUFFER_UNAVAILABLE, "即時錄音緩衝不可用，請重新進入應用",                                                                                                                   \
-      "Live recording buffer is unavailable. Reopen the app.")                                                                                                                             \
-    X(WB_VOICE_PACKET_INVALID, "錄音資料無效，請重新進入應用", "Recording data is invalid. Reopen the app.")                                                                               \
-    X(WB_VOICE_SEND_FAILED, "即時音訊傳送失敗，請重新說話", "Live audio send failed. Speak again.")                                                                                        \
-    X(WB_AUDIO_CAPTURE_FAILED, "語音採集或編碼失敗，請重新說話", "Audio capture or encoding failed. Speak again.")                                                                         \
-    X(WB_VOICE_TOO_SHORT, "錄音不足半秒，請按住並說話更久",                                                                                                                                \
-      "Recording is shorter than half a second. Hold and speak longer.")                                                                                                                   \
-    X(WB_VOICE_INCOMPLETE, "錄音傳送位元組數不相符，請重新說話",                                                                                                                             \
-      "Sent audio byte count does not match the recording. Speak again.")                                                                                                                  \
-    X(WB_VOICE_FINISH_FAILED, "語音結束確認傳送失敗", "Cannot send end-of-voice confirmation")                                                                                             \
-    X(WB_VOICE_CANCELLED, "本次語音已取消，指令未傳送", "Voice cancelled. Request not sent.")                                                                                              \
     X(BOOK_BOOKMARK_LAYOUT_BUSY, "正文正在編排，請稍後新增書簽", "Laying out text. Add the bookmark shortly.")                                                                             \
     X(BOOK_BOOKMARK_ADD_MEMORY, "記憶體不足，無法新增書簽", "Not enough memory to add a bookmark")                                                                                           \
     X(BOOK_BOOKMARK_LOCATE_FAILED, "無法定位書簽，請檢查書籍是否發生變化",                                                                                                                 \
@@ -1524,8 +1359,7 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(ASSISTANT_HOW_CAN_I_HELP_YOU, "有什麼可以幫你？", "How can I help you?") \
     X(COMMON_WIFI, "Wi-Fi", "Wi-Fi") \
     X(COMMON_CELLULAR_4G, "4G", "4G") \
-    X(COMMON_VCOM, "VCOM", "VCOM") \
-    X(WORKBUDDY_TITLE, "WorkBuddy", "WorkBuddy")
+    X(COMMON_VCOM, "VCOM", "VCOM")
 
 // 构建时导出，网页及协议文案不进入固件运行时语言指针表。
 #define LANG_EXTERNAL_LITERAL_LIST(X) \

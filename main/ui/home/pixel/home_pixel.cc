@@ -346,7 +346,6 @@ void HomePixel_FillAppsPage() {
     const int start = Home_page * kAppsPerPage;
     for (int i = 0; i < kAppsPerPage && start + i < kSlashAppCount; ++i) {
         const int app = start + i;
-        const bool is_buddy = kSlashApps[app].builtin_id == UiAppId::WorkBuddy;
         auto* card = Card(grid_left + (grid_width - edge) * (i % 3) / 2, Y(882) + (i / 3) * row_step, edge, edge,
                           kSlashApps[app]);
         auto* icon = lv_image_create(card);
@@ -357,8 +356,7 @@ void HomePixel_FillAppsPage() {
         lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
         lv_image_set_antialias(icon, false);
         lv_obj_align(icon, LV_ALIGN_CENTER, 0, -Y(6));
-        const char* name = is_buddy   ? "buddy"
-                           : app == 0 ? LangString_HOME_PIXEL_READ
+        const char* name = app == 0   ? LangString_HOME_PIXEL_READ
                            : app == 3 ? LangString_HOME_PIXEL_NOTES
                                       : Home_AppLabel(kSlashApps[app]);
         BlackTab(card, name, true);

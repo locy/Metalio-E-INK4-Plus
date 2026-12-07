@@ -273,9 +273,6 @@ set(APP_SOURCE_GLOB_FLAGS)
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     set(APP_SOURCE_GLOB_FLAGS CONFIGURE_DEPENDS)
 endif()
-file(GLOB WORKBUDDY_SRCS ${APP_SOURCE_GLOB_FLAGS} "${CMAKE_CURRENT_SOURCE_DIR}/business/workbuddy/*.cc"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ui/apps/workbuddy/*.cc")
-
 file(GLOB APP_STORE_SRCS ${APP_SOURCE_GLOB_FLAGS} "${CMAKE_CURRENT_SOURCE_DIR}/business/app_store/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/ui/apps/app_store/*.cc")
 
@@ -471,7 +468,6 @@ idf_component_register(
         ${OTA_UI_SRCS}
         ${HOME_SCREEN_SRCS}
         ${APP_STORE_SRCS}
-        ${WORKBUDDY_SRCS}
         ${SETTINGS_SCREEN_SRCS}
         ${BLUETOOTH_SCREEN_SRCS}
         ${NETWORK_SCREEN_SRCS}

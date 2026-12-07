@@ -9,7 +9,6 @@ enum class UiAppId : uint8_t {
     Wallpaper, // 壁纸
     Cloud, // 传输
     Settings, // 设置
-    WorkBuddy, // WorkBuddy
     Store, // 应用商店
     Audiobook, // 有聲書
 };

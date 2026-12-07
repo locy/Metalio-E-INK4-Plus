@@ -9,7 +9,6 @@
 #include "ui/apps/audiobook/audiobook_screen.h"
 #include "ui/apps/cloud/cloud_screen.h"
 #include "ui/apps/settings/settings_screen.h"
-#include "ui/apps/workbuddy/workbuddy_screen.h"
 #include "ui/application_ui.h"
 #include "ui/common/runtime/display_ui.h"
 #include "ui/common/widgets/touch_missing_screen.h"
@@ -40,9 +39,6 @@ struct UiApplicationEntry {
     lv_obj_t* (*create)(); // 创建应用首屏
 };
 
-#if !CONFIG_PRODUCT_GLOBAL
-static const char* kWorkBuddyName = "workbuddy";
-#endif
 static const char* kAudiobookName = "有聲書";  // ponytail: 未進語系表，第一階段固定繁中
 static const UiApplicationEntry kApplications[] = {
     {UiAppId::Checklist, "A:ic_app_home_task.spng", &LangString_HOME_APP_TASK, ChecklistScreen::Create},
@@ -53,9 +49,6 @@ static const UiApplicationEntry kApplications[] = {
     {UiAppId::Audiobook, "A:ic_app_home_book.spng", &kAudiobookName, AudiobookScreen::Create},
     {UiAppId::Cloud, "A:ic_app_home_cloud.spng", &LangString_HOME_APP_CLOUD, CloudScreen::Create},
     {UiAppId::Settings, "A:ic_app_home_setting.spng", &LangString_HOME_APP_SETTINGS, SettingsScreen::Create},
-    #if !CONFIG_PRODUCT_GLOBAL
-    {UiAppId::WorkBuddy, "A:ic_app_home_workbuddy.spng", &kWorkBuddyName, WorkBuddyScreen::Create},
-    #endif
     {UiAppId::Store, "A:ic_app_home_cloud.spng", &LangString_STORE_TITLE, AppStoreScreen::Create},
 };
 static lv_obj_t* s_pending_origin = nullptr; // 请求来源，仅用于比较，不解引用
@@ -142,7 +135,7 @@ static lv_obj_t* CreateStartupPage(bool touch_ready, bool defer_restore, Display
 }
 
 static bool IsPageWaveVisible() {
-    return ConversationPresentation::IsPttWaveVisible() || WorkBuddyScreen::IsPttWaveVisible();
+    return ConversationPresentation::IsPttWaveVisible();
 }
 
 static void OpenAudiobookPlayer() {

@@ -129,19 +129,3 @@ inline std::string ApiVisionUploadUrl() {
     return std::string(cloudzao_vision_upload_host) + kApiVisionUpload;
 }
 
-inline const char* const kApiWorkBuddyAuthorization = cloudzao_path_workbuddy_authorization;
-inline const char* const kApiWorkBuddyAuthorizationSessions = cloudzao_path_workbuddy_authorization_sessions;
-inline const char* const kApiWorkBuddyTextTurn = cloudzao_path_workbuddy_text_turn;
-inline const char* const kApiWorkBuddyAsrStream = cloudzao_path_workbuddy_asr_stream;
-inline const char* const kApiWorkBuddyLocalMessages = cloudzao_path_workbuddy_local_messages;
-inline const char* const kApiWorkBuddyLocalStatus = cloudzao_path_workbuddy_local_status;
-inline const char* const kApiWorkBuddyLocalReply = cloudzao_path_workbuddy_local_reply;
-inline const char* const kApiWorkBuddyHost = cloudzao_workbuddy_host;
-
-/** @brief 拼接 WorkBuddy 独立服务地址 */
-inline std::string ApiWorkBuddyUrl(const char* path) {
-    if (kApiWorkBuddyHost[0] == '\0' || path == nullptr || path[0] == '\0') {
-        return {};
-    }
-    return std::string(kApiWorkBuddyHost) + path;
-}
