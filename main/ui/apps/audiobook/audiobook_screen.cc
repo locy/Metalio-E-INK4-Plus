@@ -12,6 +12,7 @@
 #include "boards/common/display/frontlight.h"
 #include "business/audiobook/audiobook_cover.h"
 #include "business/audiobook/audiobook_player.h"
+#include "esp_log.h"
 #include "business/wallpaper/wallpaper_active.h"
 #include "boards/common/storage/sd_access.h"
 #include "infra/image/image_decode.h"
@@ -503,6 +504,8 @@ void ApplyScreenOffWallpaper(void* data) {
     lv_image_set_src(img, &s_screen_off_image->dsc);
     lv_obj_center(img);
     lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+    // 沒標內容用途的圖片會被當成黑白 UI（I1）渲染，灰階桌布整片變白；比照待機直出原圖、不壓暗
+    EpdSetContentRole(img, EpdContentRole::ApplicationImage);
 }
 
 void StartScreenOffWallpaper() {
@@ -520,6 +523,7 @@ void StartScreenOffWallpaper() {
                      DecodeImageFileToL8(path, LV_HOR_RES, LV_VER_RES, *result->image) && !result->image->empty();
             }
             if (!ok) result->image.reset();
+            ESP_LOGI("AudiobookUi", "screen-off wallpaper path=%s ok=%d", path, ok);
             if (!ScreenLvAsync(ApplyScreenOffWallpaper, result)) delete result;
         },
         TaskDomain::Image);
