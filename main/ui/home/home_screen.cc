@@ -217,8 +217,13 @@ int Home_page = 0;  // 普通返回保留页码，Home 操作返回第一页
 bool Home_slash_layout = false;
 lv_coord_t Home_slash_apps_h = 0;
 
+int Home_AppsPerPage() {
+    const bool classic = Home_card_style != HomeScreen::kCardStylePixel && !Home_slash_layout;
+    return classic ? kClassicAppsPerPage : kAppsPerPage;
+}
+
 int Home_PageCount() {
-    return (kTotalApps + kAppsPerPage - 1) / kAppsPerPage;
+    return (kTotalApps + Home_AppsPerPage() - 1) / Home_AppsPerPage();
 }
 
 void Home_FillAppsPage() {
@@ -248,8 +253,8 @@ void Home_FillAppsPage() {
 
     lv_obj_clean(Home_apps);
     const int card_style = HomeScreen::LoadCardStyle();
-    const int start = Home_page * kAppsPerPage;
-    int end = start + kAppsPerPage;
+    const int start = Home_page * kClassicAppsPerPage;
+    int end = start + kClassicAppsPerPage;
     if (end > kTotalApps) {
         end = kTotalApps;
     }
@@ -642,7 +647,7 @@ lv_obj_t* HomeScreen::Create() {
     if (Home_page >= pages || Home_page < 0) {
         Home_page = 0;
     }
-    ESP_LOGI(TAG, "layout apps=%d pages=%d per_page=%d style=%d slash=%d", kTotalApps, pages, kAppsPerPage, card_style,
+    ESP_LOGI(TAG, "layout apps=%d pages=%d per_page=%d style=%d slash=%d", kTotalApps, pages, Home_AppsPerPage(), card_style,
              Home_slash_layout ? 1 : 0);
 
     if (card_style == kCardStylePixel) {

@@ -36,7 +36,7 @@ static inline int HomeAppIconEdge(lv_coord_t card_height, lv_coord_t name_height
 }
 
 constexpr lv_coord_t HOME_PAGE_INDICATOR_H = UiSy(36);
-#define HOME_APPS_VISIBLE_ROWS 2  // 每页 3 列 × 2 行
+#define HOME_APPS_VISIBLE_ROWS 3  // 經典樣式每頁 3 列 × 3 行（日期移到時間旁，空出一行）
 #define HOME_SLASH_ROWS 3
 constexpr lv_coord_t HOME_SLASH_SIDE_PAD = UiSx(16);
 constexpr lv_coord_t HOME_SLASH_ROW_GAP = UiSy(10);
@@ -59,7 +59,10 @@ constexpr const char* kScreenId = "home";
 constexpr lv_coord_t kCardRadius = UiSx(20);
 constexpr int kColsPerRow = 3;
 constexpr int kRowsPerPage = HOME_APPS_VISIBLE_ROWS;
-constexpr int kAppsPerPage = kColsPerRow * kRowsPerPage;
+constexpr int kAppsPerPage = kColsPerRow * 2;  // 斜切、像素樣式每頁 6 個
+constexpr int kClassicAppsPerPage = kColsPerRow * kRowsPerPage;
+/** @brief 目前首頁樣式每頁應用數 */
+int Home_AppsPerPage();
 constexpr int kDitherW = 8;
 constexpr int kDitherH = 8;
 constexpr uint8_t kBayer4[4][4] = {
