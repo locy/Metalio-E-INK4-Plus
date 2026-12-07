@@ -17,6 +17,12 @@ std::vector<audiobook::BookEntry> ScanLibrary(std::string& error);
 /** @brief 刪除一本書（資料夾整個刪、單檔連同同名封面），含進度與封面快取；正在播放就先關檔。阻塞，須在背景任務呼叫 */
 bool Delete(const audiobook::BookEntry& book);
 
+/**
+ * @brief 刪除資料夾書內的一個章節檔；正在播放就先關檔。進度改到下一檔開頭（刪最後一檔則前一檔）。
+ * 只剩一檔或單檔書回 false（請刪整本）。成功時從 book.tracks 移除該檔。阻塞，須在背景任務呼叫
+ */
+bool DeleteTrack(audiobook::BookEntry& book, size_t index);
+
 struct Status {
     bool loaded = false;        // 已選書
     bool playing = false;       // 想要播放（含開檔、等音訊通道）

@@ -683,30 +683,57 @@ bool RemoveTree(const std::string& path, int depth = 0) {
     return rmdir(path.c_str()) == 0 && ok;
 }
 
-}  // namespace
-
-bool Delete(const BookEntry& book) {
-    if (book.path.rfind(kRoot, 0) != 0 || book.path.size() <= std::strlen(kRoot) + 1) return false;  // 只准刪書庫內
-    if (g_task) {
+// 請播放任務卸載這本書（正在播就關檔、存進度）並等它完成；逾時回 false，檔案可能還開著，不可硬刪
+bool Unload(const std::string& path) {
+    if (!g_task) return true;
+    {
+        std::lock_guard<std::mutex> lock(g.mu);
+        g.unload_path = path;
+        g.unload_done = false;
+    }
+    Wake();
+    const int64_t deadline = esp_timer_get_time() + 3000 * 1000;
+    for (;;) {
         {
             std::lock_guard<std::mutex> lock(g.mu);
-            g.unload_path = book.path;
-            g.unload_done = false;
+            if (g.unload_done) return true;
         }
-        Wake();
-        const int64_t deadline = esp_timer_get_time() + 3000 * 1000;
-        for (;;) {
-            {
-                std::lock_guard<std::mutex> lock(g.mu);
-                if (g.unload_done) break;
-            }
-            if (esp_timer_get_time() > deadline) {
-                ESP_LOGW(TAG, "operation=delete result=unload_timeout");
-                return false;  // 檔案可能還開著，不硬刪
-            }
-            vTaskDelay(pdMS_TO_TICKS(10));
+        if (esp_timer_get_time() > deadline) {
+            ESP_LOGW(TAG, "operation=delete result=unload_timeout");
+            return false;
         }
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
+}
+
+bool InLibrary(const std::string& path) {
+    return path.rfind(kRoot, 0) == 0 && path.size() > std::strlen(kRoot) + 1;
+}
+
+}  // namespace
+
+bool DeleteTrack(BookEntry& book, size_t index) {
+    if (!InLibrary(book.path) || !book.folder || book.tracks.size() < 2 || index >= book.tracks.size()) return false;
+    if (!Unload(book.path)) return false;
+    SdAccessTransaction access;
+    if (!access) return false;
+    if (unlink((book.path + "/" + book.tracks[index]).c_str()) != 0) {
+        ESP_LOGW(TAG, "operation=delete_track result=failed errno=%d", errno);
+        return false;
+    }
+    book.tracks.erase(book.tracks.begin() + long(index));
+    // 卸載時存的進度指向被刪的檔，續播會把它的毫秒套到別的檔；改成相鄰檔開頭
+    Progress p;
+    p.track = uint32_t(std::min(index, book.tracks.size() - 1));
+    p.file = book.tracks[p.track];
+    SaveProgress(book.path, p);
+    ESP_LOGI(TAG, "operation=delete_track result=ok left=%u", unsigned(book.tracks.size()));
+    return true;
+}
+
+bool Delete(const BookEntry& book) {
+    if (!InLibrary(book.path)) return false;  // 只准刪書庫內
+    if (!Unload(book.path)) return false;
     SdAccessTransaction access;
     if (!access) return false;
     bool ok = RemoveTree(book.path);

@@ -180,6 +180,39 @@ void OnDeleteBook(lv_event_t* e) {
     ScreenShowChoiceDialog(lv_obj_get_screen(lv_event_get_target_obj(e)), message.c_str(), actions, 2);
 }
 
+// 播放頁「刪除此檔」：刪除目前這個章節檔（用上一章／下一章切到要刪的檔）。刪完重開這本書，播放狀態照舊
+void OnDeleteTrack(lv_event_t* e) {
+    const auto status = Audiobook::GetStatus();
+    const auto it = std::find_if(s_books.begin(), s_books.end(),
+                                 [&](const audiobook::BookEntry& b) { return b.path == status.path; });
+    if (!status.loaded || it == s_books.end() || size_t(status.track) >= it->tracks.size()) return;
+    auto* screen = lv_obj_get_screen(lv_event_get_target_obj(e));
+    if (!it->folder || it->tracks.size() < 2) {
+        ScreenDialogAction ok[] = {{"確定", {}}};
+        ScreenShowChoiceDialog(screen, "這本書只有一個檔案，\n請到書庫長按刪除整本。", ok, 1);
+        return;
+    }
+    const audiobook::BookEntry book = *it;
+    const size_t index = size_t(status.track);
+    const bool playing = status.playing;
+    const std::string message = "要刪除章節檔「" + book.tracks[index] + "」嗎？\n檔案會從 SD 卡移除，無法復原。";
+    ScreenDialogAction actions[] = {
+        {"刪除", [book, index, playing] {
+             TaskExecutor::Schedule(
+                 [book, index, playing] {
+                     audiobook::BookEntry left = book;
+                     Audiobook::DeleteTrack(left, index);
+                     // 刪除會先卸載這本書；不論成功與否都重開（失敗時 tracks 不變），沿用原本播放／暫停
+                     Audiobook::Open(left);
+                     if (!playing) Audiobook::SetPlaying(false);
+                 },
+                 TaskDomain::Storage);
+         }},
+        {"取消", {}},
+    };
+    ScreenShowChoiceDialog(screen, message.c_str(), actions, 2);
+}
+
 std::string BookCaption(const audiobook::BookEntry& book, const Audiobook::Status& status) {
     std::string text = book.title;
     if (status.loaded && status.path == book.path) text = (status.playing ? "【播放中】" : "【暫停】") + text;
@@ -684,7 +717,9 @@ lv_obj_t* AudiobookScreen::CreatePlayer() {
     Button(screen, "上一章", kPad, row2, third, kButtonH, [](lv_event_t*) { Audiobook::Chapter(-1); });
     Button(screen, "從頭播放", kPad + third + 8, row2, third, kButtonH, OnRestart);
     Button(screen, "下一章", kPad + (third + 8) * 2, row2, third, kButtonH, [](lv_event_t*) { Audiobook::Chapter(1); });
-    s_error = Label(screen, "", row2 + kButtonH + 12, 56);
+    const int row3 = row2 + kButtonH + 16;
+    Button(screen, "刪除此檔", kPad + third + 8, row3, third, kButtonH, OnDeleteTrack);
+    s_error = Label(screen, "", row3 + kButtonH + 12, 56);
     lv_obj_set_height(s_error, 56);
 
     lv_obj_add_event_cb(screen, [](lv_event_t* e) {
