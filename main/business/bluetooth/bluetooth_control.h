@@ -61,6 +61,15 @@ bool BluetoothConnectDevice(const char* address);
 /** @brief 提交通话或音乐协议切换，保留模式3的跨页面功放需求。 */
 bool BluetoothSetCallMode(bool call);
 
+/** @brief 語音對話開始：模式2且已連線時自動切通話；已在通話模式或條件不符則不動作、不提示。 */
+void BluetoothAutoCallBegin();
+
+/** @brief 語音對話結束：只還原由自動切換造成的通話模式，手動選擇的保留。 */
+void BluetoothAutoCallEnd();
+
+/** @brief 等待自動切通話的 SCO 建立（逾時約1.5秒照常返回）；無待建立時立即返回。勿在 UI 任務呼叫。 */
+bool BluetoothAutoCallWaitReady();
+
 /** @brief 提交模块复位；复位前等待调用方提供的安全窗口，不借用页面。 */
 bool BluetoothResetModule(std::function<bool()> ready);
 

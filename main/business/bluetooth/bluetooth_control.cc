@@ -33,6 +33,14 @@ static std::string s_last_address;
 static std::mutex audio_power_mutex;
 static bool audio_power_held = false;
 static bool mode3_audio = false;
+// 最近送出的通話／音樂路徑；連線成功或換模式後回到預設的音樂路徑。
+static std::atomic<bool> s_call_mode{false};
+// 通話路徑是語音對話自動切換造成的；手動按鈕會清除，結束對話時只還原此情形。
+static std::atomic<bool> s_auto_call{false};
+static std::atomic<bool> s_sco_up{false};
+// 自動切通話後等待 SETUP SCO 的期限；0 表示不需等待。
+static std::atomic<int64_t> s_sco_wait_until_us{0};
+static constexpr int64_t kAutoScoWaitUs = 1700000;  // AT 間隔 200 ms＋SCO 建立 1.5 s
 
 static void SetStatusLocked(const char* text) {
     std::snprintf(s_snapshot.status, sizeof(s_snapshot.status), "%s", text ? text : "");
@@ -56,18 +64,25 @@ static void SetAudioPowerLocked(bool enabled) {
     audio_power_held = enabled;
 }
 
+// 通話供電：藍牙頁開著，或語音對話自動切換期間（離開藍牙頁也要維持）。
+static void UpdateAudioPowerLocked() {
+    SetAudioPowerLocked(mode3_audio || (s_call_mode.load() && (s_view_active.load() || s_auto_call.load())));
+}
+
 static void SetModeAudioPower(BtMode mode) {
     std::lock_guard<std::mutex> lock(audio_power_mutex);
     mode3_audio = mode == BtMode::kMode3;
-    SetAudioPowerLocked(mode3_audio);
+    // 換模式後晶片回到預設路徑，先前的通話狀態失效。
+    s_call_mode.store(false);
+    s_auto_call.store(false);
+    s_sco_up.store(false);
+    UpdateAudioPowerLocked();
 }
 
 void Bluetooth_release_page_audio_power() {
     s_view_active.store(false);
     std::lock_guard<std::mutex> lock(audio_power_mutex);
-    if (!mode3_audio) {
-        SetAudioPowerLocked(false);
-    }
+    UpdateAudioPowerLocked();
 }
 
 static bool Bluetooth_is_hex_char(char c) {
@@ -378,6 +393,9 @@ static void HandleLineLocked(const std::string& raw_line) {
 
     if (line.find("CONNECT SUCCESS") != std::string::npos) {
         s_connection = ConnState::kConnected;
+        // 連線成功預設走 A2DP 音樂路徑。
+        s_call_mode.store(false);
+        s_sco_up.store(false);
         SetStatusLocked(LangString_BT_CONNECT_OK);
         return;
     }
@@ -389,11 +407,14 @@ static void HandleLineLocked(const std::string& raw_line) {
     }
 
     if (line.find("SETUP SCO") != std::string::npos) {
+        s_sco_up.store(true);
+        s_sco_wait_until_us.store(0);
         SetStatusLocked(LangString_BT_CALL_MODE_SCO);
         return;
     }
 
     if (line.find("DISC SCO") != std::string::npos) {
+        s_sco_up.store(false);
         SetStatusLocked(LangString_BT_MUSIC_MODE_SCO);
         return;
     }
@@ -538,24 +559,98 @@ bool BluetoothConnectDevice(const char* address) try {
     return false;
 }
 
+// 背景任務內執行通話／音樂切換；automatic 只在自動切通話時為 true。
+static void ApplyCallMode(bool call, bool automatic) {
+    {
+        std::lock_guard<std::mutex> lock(audio_power_mutex);
+        s_call_mode.store(call);
+        s_auto_call.store(call && automatic);
+        if (call) {
+            s_sco_up.store(false);
+        }
+        UpdateAudioPowerLocked();
+    }
+    auto& uart = SimpleUart::getInstance();
+    std::lock_guard<std::recursive_timed_mutex> transaction(uart.commandMutex());
+    SetStatus(call ? LangString_BT_SWITCH_CALL : LangString_BT_SWITCH_MUSIC);
+    if (Send(call ? "AT+PP=1\r\n" : "AT+BTSCO=0\r\n", "audio_prepare")) {
+        vTaskDelay(pdMS_TO_TICKS(200));
+        Send(call ? "AT+BTSCO=1\r\n" : "AT+PP=1\r\n", "audio_mode");
+    }
+}
+
 bool BluetoothSetCallMode(bool call) {
     if (BluetoothConnectionState() != ConnState::kConnected) {
         SetStatus(LangString_BT_NEED_CONNECT);
         return false;
     }
-    return SubmitCommand([call] {
-        {
-            std::lock_guard<std::mutex> lock(audio_power_mutex);
-            SetAudioPowerLocked(mode3_audio || (call && s_view_active.load()));
+    return SubmitCommand([call] { ApplyCallMode(call, false); });
+}
+
+// 自動切換在背景任務呼叫；藍牙頁指令執行中時短暫等它收尾，不能在藍牙指令任務上等自己。
+static bool SubmitAutoCallMode(bool call) {
+    if (TaskExecutor::IsCurrent(TaskDomain::Network)) {
+        return SubmitCommand([call] { ApplyCallMode(call, call); });
+    }
+    const int64_t deadline = esp_timer_get_time() + 1500000;
+    for (;;) {
+        if (SubmitCommand([call] { ApplyCallMode(call, call); })) {
+            return true;
         }
-        auto& uart = SimpleUart::getInstance();
-        std::lock_guard<std::recursive_timed_mutex> transaction(uart.commandMutex());
-        SetStatus(call ? LangString_BT_SWITCH_CALL : LangString_BT_SWITCH_MUSIC);
-        if (Send(call ? "AT+PP=1\r\n" : "AT+BTSCO=0\r\n", "audio_prepare")) {
-            vTaskDelay(pdMS_TO_TICKS(200));
-            Send(call ? "AT+BTSCO=1\r\n" : "AT+PP=1\r\n", "audio_mode");
+        if (esp_timer_get_time() >= deadline) {
+            return false;
         }
-    });
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+static bool AutoCallEligible() {
+    return BluetoothCurrentMode() == BtMode::kMode2 && BluetoothConnectionState() == ConnState::kConnected;
+}
+
+void BluetoothAutoCallBegin() {
+    // 其他模式、未連線或使用者已手動切通話：不動作，也不顯示提示。
+    if (!AutoCallEligible() || s_call_mode.load()) {
+        return;
+    }
+    s_sco_wait_until_us.store(esp_timer_get_time() + kAutoScoWaitUs);
+    if (!SubmitAutoCallMode(true)) {
+        s_sco_wait_until_us.store(0);
+        ESP_LOGW(TAG, "operation=auto_call stage=begin result=busy");
+        return;
+    }
+    ESP_LOGI(TAG, "operation=auto_call stage=begin result=submitted");
+}
+
+void BluetoothAutoCallEnd() {
+    s_sco_wait_until_us.store(0);
+    if (!s_auto_call.load()) {
+        return;
+    }
+    if (AutoCallEligible() && SubmitAutoCallMode(false)) {
+        ESP_LOGI(TAG, "operation=auto_call stage=end result=submitted");
+        return;
+    }
+    // ponytail: 切回失敗只歸還供電，晶片可能停在通話路徑；之後的對話視為已在通話模式，可到藍牙頁手動切回。
+    ESP_LOGW(TAG, "operation=auto_call stage=end result=skipped");
+    std::lock_guard<std::mutex> lock(audio_power_mutex);
+    s_auto_call.store(false);
+    UpdateAudioPowerLocked();
+}
+
+bool BluetoothAutoCallWaitReady() {
+    for (;;) {
+        const int64_t until = s_sco_wait_until_us.load();
+        if (until == 0 || s_sco_up.load()) {
+            return true;
+        }
+        if (esp_timer_get_time() >= until) {
+            s_sco_wait_until_us.store(0);
+            ESP_LOGW(TAG, "operation=auto_call stage=wait_sco result=timeout");
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
 }
 
 bool BluetoothResetModule(std::function<bool()> ready) try {

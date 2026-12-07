@@ -18,6 +18,7 @@
 #include "boards/common/audio/audio_codec.h"
 #include "boards/common/audio/bluetooth/bluetooth_audio.h"
 #include "boards/common/board/board.h"
+#include "business/bluetooth/bluetooth_control.h"
 #include "business/conversation/chat_cloud.h"
 #include "business/mcp_tool/mcp_tools.h"
 #include "business/conversation/activation_polling.h"
@@ -354,6 +355,8 @@ void ConversationController::StartSessionOnTask(bool enter_listening, uint32_t g
         SystemState::GetInstance().SetVoiceActive(true);
         TaskExecutor::SetRetained(TaskDomain::Voice, true);
         voice_session_generation_ = generation;
+        // 模式2藍牙耳機：對話期間自動切通話以使用耳機麥克風。
+        BluetoothAutoCallBegin();
 
         // 会话内永不启用唤醒词；非 hold-through 时等 BOOT 按下再开语音处理
         if (AudioRuntime::GetInstance().IsRunning()) {
@@ -478,6 +481,8 @@ void ConversationController::OnAudioModeReady(uint32_t generation, bool ready) {
 }
 
 void ConversationController::StopSessionOnTask() {
+    // 含錯誤、離頁、待機中斷：還原自動切換的通話模式。
+    BluetoothAutoCallEnd();
     if (!SystemState::GetInstance().IsVoiceActive() && !protocol_) {
         return;
     }
@@ -556,6 +561,8 @@ bool ConversationController::EnterContinuousListening() {
 }
 
 void ConversationController::SetListeningMode(ListeningMode mode) {
+    // 自動切通話後 SCO 尚未建立時先等，避免開頭幾百毫秒收不到耳機聲音；逾時照常開始。
+    BluetoothAutoCallWaitReady();
     listening_mode_ = mode;
     SetDeviceState(kDeviceStateListening);
 }
