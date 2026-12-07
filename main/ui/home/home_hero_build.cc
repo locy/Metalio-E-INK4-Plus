@@ -91,6 +91,7 @@ void HomeHero_BuildClassicUi(lv_obj_t* parent, lv_coord_t y_offset) {
         return lbl;
     };
     HomeHero_State().date_lbl = side_label(UiFont(UiFontRole::LargeEmphasis), LangString_HOME_DATE_PLACEHOLDER);
+    HomeHero_State().weekday_lbl = side_label(wfont, "");  // 日期下方：星期
     HomeHero_State().lunar_lbl = side_label(wfont, "");
 
     HomeHero_State().weather_row = lv_obj_create(side);

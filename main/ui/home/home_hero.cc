@@ -133,6 +133,16 @@ void HomeHero_RefreshClock(bool force) {
         lv_label_set_text(HomeHero_State().date_lbl, date_str);
         std::snprintf(HomeHero_State().last_date, sizeof(HomeHero_State().last_date), "%s", date_str);
     }
+    if (HomeHero_State().weekday_lbl != nullptr) {
+        time_t now = time(nullptr);
+        struct tm tm_info = {};
+        const bool valid = localtime_r(&now, &tm_info) != nullptr && tm_info.tm_year >= (2020 - 1900);
+        const char* wday = valid ? WeatherView_WeekdayShortName(tm_info.tm_wday) : "";
+        if (force || std::strcmp(wday, HomeHero_State().last_weekday) != 0) {
+            lv_label_set_text(HomeHero_State().weekday_lbl, wday);
+            std::snprintf(HomeHero_State().last_weekday, sizeof(HomeHero_State().last_weekday), "%s", wday);
+        }
+    }
 }
 
 void HomeHero_FillWeatherWidgets(const WeatherUiView& snap) {
