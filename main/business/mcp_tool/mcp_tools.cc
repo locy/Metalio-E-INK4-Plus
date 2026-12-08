@@ -843,6 +843,13 @@ static void AddProgress(cJSON* json, int x10) {
 
 void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                               std::function<void(const std::string&)> send) {
+    // 語音選書在初始化（內部 RAM stack 的任務）就先從 NVS 載入。ReadVoiceBook 跑在 stack 位於 PSRAM 的
+    // 工作執行緒，在那裡懶讀 NVS 會觸發 flash 操作的 stack 檢查 assert 重開機（2026-12-09 02:55 實機
+    // backtrace：ReadVoiceBook → VoiceSelectedPathLocked → nvs_get_str → panic）。
+    {
+        std::lock_guard<std::mutex> lock(s_voice.mu);
+        VoiceSelectedPathLocked();
+    }
     auto& server = McpServer::GetInstance();
     auto& vision = s_vision;
     server.Configure({std::move(send),
