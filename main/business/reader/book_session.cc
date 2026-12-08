@@ -4735,6 +4735,21 @@ std::string BookSession::CurrentTocTitle() const {
     return {};
 }
 
+void BookSession::ListenIdentity(std::string& title, std::vector<std::string>& chapters) const {
+    chapters.clear();
+    if (ebook_ && ebook_->IsOpen()) {
+        title = ebook_->Title().empty() ? display_title_ : ebook_->Title();
+        for (int i = 0; i < ebook_->ChapterCount(); ++i) {
+            chapters.push_back(ebook_->ChapterTitle(i));
+        }
+        return;
+    }
+    title = display_title_;
+    for (const auto& entry : TocEntries()) {
+        chapters.push_back(entry.title);
+    }
+}
+
 bool BookSession::GoToReadingProgress(int progress_x10) {
     if (structure_pending_) {
         if (txt_mode_ && info_.file_size) {

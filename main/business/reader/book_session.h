@@ -301,6 +301,12 @@ public:
     /** @brief 返回底栏使用的当前章节标题，无可用标题时为空 */
     std::string CurrentTocTitle() const;
 
+    /**
+     * @brief 語音續聽的書 id 原料：.ebook 檔內書名與全部章名（不含路徑、不依排版）。
+     * 非 .ebook 時回顯示書名與目前已知目錄（結構掃描未完成時可能為空）。
+     */
+    void ListenIdentity(std::string& title, std::vector<std::string>& chapters) const;
+
     /** @brief 获取全书阅读进度的千分比，范围为 0 至 1000 */
     int ReadingProgressX10() const;
 
