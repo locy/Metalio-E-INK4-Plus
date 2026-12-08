@@ -17,7 +17,6 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include "mcp_tools.h"
-#include "infra/diagnostics/firmware_memory.h"
 #include "infra/storage/settings.h"
 #include "sysmgmt/tasks/task_executor.h"
 #include "infra/protocols/mcp/mcp_server.h"
@@ -101,12 +100,11 @@ static const std::string& VoiceSelectedPathLocked() {
     return s_voice.selected_path;
 }
 
-// ponytail: 2026-12-08 實測內部 RAM 65KB／DMA 33KB（低於歷史最小 1KB 之後回升）時換書，
-// NVS flash 寫入在底層直接 assert 重開機，不是優雅回傳 false（見 kFirmwareInternalFloorBytes
-// 的說明：那個門檻只防一般配置，SPI flash 寫入實際要吃 DMA 記憶體）。DMA 餘量不足時直接跳過
-// 寫入只留記憶體，門檻先抓保守值，之後有更精準的 SPI flash DMA 需求量再調。
-inline constexpr size_t kVoiceNvsDmaFloorBytes = 16 * 1024;
-
+// 2026-12-08 實機證實：OpenBookJob 跑在 TaskDomain::Image（task_executor.h 明載 Image 領域
+// 「與存儲提交獨立」，不該做 NVS/flash 提交），在這個執行緒直接 nvs_commit 會跟畫面刷新搶同一個
+// flash 快取狀態機，導致 esp_flash_write 內部 assert 直接重開機（同一位址每次必中，不是低記憶體
+// 偶發）。改成排到 TaskDomain::Storage 非同步寫入，跟 .pos 進度寫入（QueueProgressWrite）同一模式；
+// 排不進去就只留記憶體，行為跟原本的失敗語意一致。
 static void VoiceSelectBook(const std::string& path) {
     {
         std::lock_guard<std::mutex> lock(s_voice.mu);
@@ -115,18 +113,15 @@ static void VoiceSelectBook(const std::string& path) {
         }
         s_voice.selected_path = path;
     }
-    const bool internal_ok =
-        heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= kFirmwareInternalFloorBytes;
-    const bool dma_ok =
-        heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT) >= kVoiceNvsDmaFloorBytes;
-    if (!internal_ok || !dma_ok) {
-        ESP_LOGW("McpReader", "voice book persist skipped: low memory (internal_ok=%d dma_ok=%d); selection kept in memory only",
-                 internal_ok, dma_ok);
-        return;
-    }
-    Settings settings(kVoiceNvsNs, true);
-    if (!settings.SetString("book", path) || !settings.Commit()) {
-        ESP_LOGW("McpReader", "voice book persist failed; selection kept in memory only");
+    if (!TaskExecutor::Schedule(
+            [path]() {
+                Settings settings(kVoiceNvsNs, true);
+                if (!settings.SetString("book", path) || !settings.Commit()) {
+                    ESP_LOGW("McpReader", "voice book persist failed; selection kept in memory only");
+                }
+            },
+            TaskDomain::Storage)) {
+        ESP_LOGW("McpReader", "voice book persist not scheduled; selection kept in memory only");
     }
 }
 static constexpr size_t kVoiceHistoryMax = 48;  // 同正文預覽回退深度
