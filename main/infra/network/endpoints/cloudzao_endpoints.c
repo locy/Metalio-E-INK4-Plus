@@ -1,11 +1,23 @@
 #include "sdkconfig.h"
 #include "cloudzao_endpoints.h"
 
+// 自架 server 網址放在不進 git 的 cloudzao_endpoints.local.h（LOCAL_CLOUDZAO_HOST／LOCAL_XIAOZHI_OTA_URL）；
+// 沒有該檔時留空，裝置會自動略過這些端點
+#if __has_include("cloudzao_endpoints.local.h")
+#include "cloudzao_endpoints.local.h"
+#endif
+#ifndef LOCAL_CLOUDZAO_HOST
+#define LOCAL_CLOUDZAO_HOST ""
+#endif
+#ifndef LOCAL_XIAOZHI_OTA_URL
+#define LOCAL_XIAOZHI_OTA_URL ""
+#endif
+
 // Production endpoints.
 const char cloudzao_app_store_url[] = "https://claw.cloudzao.cn/xiaozhi/api/v1/device/app-store";
-const char cloudzao_host[] = "http://192.168.7.5:8010";
+const char cloudzao_host[] = LOCAL_CLOUDZAO_HOST;
 const char cloudzao_ota_url[] = "";
-const char xiaozhi_ota_url[] = "http://192.168.7.5:8003/xiaozhi/ota/";
+const char xiaozhi_ota_url[] = LOCAL_XIAOZHI_OTA_URL;
 const char yunxin_binding_url[] = "";
 #if CONFIG_PRODUCT_GLOBAL
 const char yunxin_ota_url[] = "";

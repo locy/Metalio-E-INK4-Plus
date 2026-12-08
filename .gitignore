@@ -69,3 +69,4 @@ tools/elf_app/imaging/icon.pbm
 
 # 裝置 flash 整顆備份（可能含裝置設定），不進 git
 /metalio_backup_original.bin
+main/infra/network/endpoints/cloudzao_endpoints.local.h
