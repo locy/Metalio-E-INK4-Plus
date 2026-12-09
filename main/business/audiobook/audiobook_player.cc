@@ -165,22 +165,25 @@ bool FileRead(void* ctx, uint64_t pos, void* dst, size_t len) {
 // 緩衝在播放中被放空（聽得到的斷音）時 underrun 計數 +1 並記 log，實機驗收看這個。
 class PcmPipe {
 public:
-    /** @brief 依輸出取樣率建緩衝與送音任務（常駐，只建一次） */
-    bool Ensure(uint32_t rate) {
-        if (rb_) return true;
+    /**
+     * @brief 依輸出取樣率建緩衝與送音任務（常駐，成功一次就不再建）。
+     * 建不起來（任務 TCB 在 internal，貼 floor 時會被擋）就退回 2.0.127 的直接寫 DAC，不停播；下次串流再試
+     */
+    void Ensure(uint32_t rate) {
+        if (rb_) return;
         const size_t bytes = (size_t(rate) * kPipeMs / 1000 * sizeof(int16_t)) & ~size_t(3);
         rb_ = xRingbufferCreateWithCaps(bytes, RINGBUF_TYPE_BYTEBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!rb_) return false;
-        if (FirmwareCreateTask(Feed, "ab_out", 6 * 1024, this, configMAX_PRIORITIES - 2, nullptr, tskNO_AFFINITY,
-                               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
-            vRingbufferDeleteWithCaps(rb_);
-            rb_ = nullptr;
-            return false;
+        // ab_out 只寫 I2S（WriteLocalPlayback），不碰 flash／NVS，stack 可放 PSRAM
+        if (rb_ && FirmwareCreateTask(Feed, "ab_out", 6 * 1024, this, configMAX_PRIORITIES - 2, nullptr, tskNO_AFFINITY,
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) {
+            return;
         }
-        return true;
+        if (rb_) vRingbufferDeleteWithCaps(rb_);
+        rb_ = nullptr;
+        ESP_LOGW(TAG, "operation=stream_out result=direct reason=pipe_unavailable");
     }
     /** @brief 送進緩衝；滿了就等送音任務消化（用 DAC 速率控制解碼節奏）。false＝音訊被系統接手 */
-    bool Push(const std::vector<int16_t>& pcm) {
+    bool Push(std::vector<int16_t>& pcm) {
         if (!active_.load()) {  // Flush 後第一筆：新串流，計數歸零
             pushed_ = 0;
             written_.store(0);
@@ -191,6 +194,12 @@ public:
             active_.store(true);
         }
         if (lost_.load()) return false;
+        if (!rb_) {  // 直接寫 DAC（無緩衝）
+            if (!AudioRuntime::GetInstance().WriteLocalPlayback(&g_owner_token, pcm)) return false;
+            pushed_ += pcm.size();
+            written_.fetch_add(pcm.size());
+            return true;
+        }
         if (xRingbufferSend(rb_, pcm.data(), pcm.size() * sizeof(int16_t), pdMS_TO_TICKS(kPipeMs + 1000)) != pdTRUE) {
             return false;  // 送音任務卡住超過緩衝長度，當成音訊被接手
         }
@@ -199,7 +208,11 @@ public:
     }
     /** @brief 收掉這段播放：drain＝等緩衝播完（念完最後一句），否則丟棄。返回後不再寫 DAC，才能歸還音訊 */
     void Flush(bool drain) {
-        if (!rb_ || !active_.load()) return;
+        if (!active_.load()) return;
+        if (!rb_) {  // 直接寫 DAC 模式：沒有緩衝可等
+            active_.store(false);
+            return;
+        }
         if (drain) {
             draining_.store(true);
             const int64_t deadline = esp_timer_get_time() + int64_t(kPipeMs + 1000) * 1000;
@@ -615,15 +628,11 @@ private:
             }
         }
         if (!s.src) {
+            pipe_.Ensure(OutRate());  // 先建送音任務：HTTP 連線開了會吃掉 internal RAM
             s.src = std::make_unique<audiobook::HttpMp3Source>();
             std::string error;
             if (!s.src->Open(s.req.url, error)) {
                 Stop(error.c_str());
-                EndStream("error");
-                return;
-            }
-            if (!pipe_.Ensure(OutRate())) {
-                Stop("記憶體不足，無法播放");
                 EndStream("error");
                 return;
             }
