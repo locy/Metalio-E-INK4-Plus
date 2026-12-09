@@ -9,6 +9,7 @@ struct McpToolActions {
     std::function<bool()> reboot;                     // 可选重启请求，返回系统是否接纳
     std::function<bool(const std::string&)> upgrade;  // 可选升级请求，返回系统是否接纳
     std::function<bool(const std::string&)> open_ui;  // 可選：語音切畫面（home/bookshelf/todo/settings/assistant），回傳是否接受
+    std::function<void()> release_voice;              // 可選：書庫串流開播前離開百問頁，讓對話歸還音訊
 };
 
 /**

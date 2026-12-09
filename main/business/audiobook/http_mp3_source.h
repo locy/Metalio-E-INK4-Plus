@@ -5,7 +5,7 @@
 #include <vector>
 #include "pcm_source.h"
 
-// server 書庫朗讀串流（L2 契約 v1）：GET {sid}.mp3 邊收邊解，停止時 POST {sid}/stop 回報已播位元組。
+// server 書庫朗讀串流（契約 v2）：GET {sid}.mp3 邊收邊解，停止時 POST {sid}/stop 回報已播位元組，續播 POST {sid}/resume。
 // 只能在播放工作任務（PSRAM 堆疊）呼叫：不碰 flash／NVS
 namespace audiobook {
 
@@ -27,5 +27,12 @@ private:
 
 /** @brief POST {sid}/stop；送不出去只記 log（契約：斷線時送不出去就算了） */
 void PostStreamStop(const std::string& stream_url, uint64_t played_bytes, const char* reason);
+
+/**
+ * @brief 契約 v2：POST {sid}/resume，用用過的 sid 換一條從 server 進度開始的新串流
+ * @return 成功時填 url／title／chapter；失敗時 error 為給使用者看的原因
+ */
+bool RequestStreamResume(const std::string& stream_url, std::string& url, std::string& title, std::string& chapter,
+                         std::string& error);
 
 }  // namespace audiobook

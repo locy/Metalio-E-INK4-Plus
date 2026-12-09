@@ -389,7 +389,11 @@ private:
             return;
         }
         if (!book_) {
-            if (playing_) Stop(last_ ? "串流已結束，請用語音重新開始" : nullptr);  // 否則 playing_ 會讓 Run 空轉
+            if (playing_ && last_) {
+                ResumeStream();  // 播放頁按「播放」：用用過的 sid 向 server 換新串流（契約 v2）
+            } else if (playing_) {
+                Stop(nullptr);  // 否則 playing_ 會讓 Run 空轉
+            }
             return;
         }
         if (restart) Jump(0, 0);
@@ -506,7 +510,7 @@ private:
         pcm_.clear();
         s.resampler.Push(raw_.data(), raw_.size() / st.Channels(), pcm_);
         if (!pcm_.empty() && !AudioRuntime::GetInstance().WriteLocalPlayback(&g_owner_token, pcm_)) {
-            // 語音對話接手：暫停並回報，對話結束後不自動續播（契約 v1）
+            // 語音對話接手：暫停並回報 preempt；對話結束後由 server 重開新串流（契約 v2）
             Stop("音訊被系統佔用，已暫停");
             EndStream("preempt");
             return;
@@ -514,6 +518,19 @@ private:
         s.played = st.FrameEnd();
         s.pos_ms = st.PositionMs();
         if (esp_timer_get_time() - last_publish_ > 250 * 1000) Publish();
+    }
+
+    // 失敗時停在暫停並顯示原因；成功就當新串流開始（先念章名、從被打斷那句接）
+    void ResumeStream() {
+        std::string url, title, chapter, error;
+        if (!audiobook::RequestStreamResume(last_->req.url, url, title, chapter, error)) {
+            Stop(error.c_str());
+            return;
+        }
+        last_.reset();
+        stream_ = std::make_unique<Stream>();
+        stream_->req = StreamReq{std::move(url), std::move(title), std::move(chapter)};
+        Publish();
     }
 
     // 收掉串流：歸還音訊、先發布最終位元組（StopStream 在等），關掉 GET 後才 POST stop

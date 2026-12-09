@@ -1039,13 +1039,14 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                        return json;
                    });
 
-    // server 書庫朗讀串流（L2 契約 v1）。server 看工具清單有 self.book.stream 才走串流；描述未進語系表（給 server 用）
+    // server 書庫朗讀串流（契約 v2）。server 看工具清單有 self.book.stream 才走串流；描述未進語系表（給 server 用）
+    // server 等這輪回覆念完才呼叫；百問頁開著會一直佔音訊，所以收到後裝置一回待命就離開百問頁（release_voice）
     server.AddTool("self.book.stream",
                    "Play a server library reading stream (MP3 over HTTP) in the background; stops any current stream "
                    "first. Returns immediately; connecting is asynchronous.\n播放 server 書庫朗讀串流（背景播放）。",
                    PropertyList({Property("url", kPropertyTypeString), Property("title", kPropertyTypeString, std::string("")),
                                  Property("chapter", kPropertyTypeString, std::string(""))}),
-                   [](const PropertyList& properties) -> ReturnValue {
+                   [release = actions.release_voice](const PropertyList& properties) -> ReturnValue {
                        const std::string url = properties["url"].value<std::string>();
                        cJSON* json = NewJsonObject();
                        if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
@@ -1055,6 +1056,9 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                        }
                        Audiobook::OpenStream(url, properties["title"].value<std::string>(),
                                              properties["chapter"].value<std::string>());
+                       if (release) {
+                           release();
+                       }
                        cJSON_AddBoolToObject(json, "ok", true);
                        return json;
                    });

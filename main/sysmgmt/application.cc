@@ -20,6 +20,7 @@
 #include "business/conversation/assistant_chat_store.h"
 #include "business/conversation/chat_cloud.h"
 #include "business/conversation/conversation_controller.h"
+#include "business/conversation/conversation_presentation.h"
 #include "business/haptics/haptic_preferences.h"
 #include "business/mcp_tool/mcp_tools.h"
 #include "business/reader/book_home_snapshot.h"
@@ -58,6 +59,8 @@ static constexpr int kMcpUiHome = 0;               // 首頁；其餘值為 UiAp
 static std::atomic<int> s_mcp_ui_target{-1};       // -1 表示無待切畫面
 static std::atomic<int> s_mcp_ui_ticks{0};
 static std::atomic<bool> s_mcp_ui_spoke{false};
+// false：不等念回覆，裝置一回到待命（不在念也不在聽）就切；20 秒內沒等到就放棄，不在使用者說話時硬切
+static std::atomic<bool> s_mcp_ui_after_speech{true};
 
 static void McpUiOpenNow(void*) {
     const int target = s_mcp_ui_target.exchange(-1);
@@ -69,17 +72,28 @@ static void McpUiOpenNow(void*) {
 }
 
 static void McpUiPoll(void* timer) {
-    const bool speaking = SystemState::GetInstance().Device() == kDeviceStateSpeaking;
+    const auto device = SystemState::GetInstance().Device();
+    const bool speaking = device == kDeviceStateSpeaking;
     if (speaking) {
         s_mcp_ui_spoke.store(true);
     }
-    if ((s_mcp_ui_spoke.load() && !speaking) || s_mcp_ui_ticks.fetch_add(1) >= 40) {
+    const bool after_speech = s_mcp_ui_after_speech.load();
+    const bool ready = after_speech ? s_mcp_ui_spoke.load() && !speaking : device == kDeviceStateIdle;
+    const bool expired = s_mcp_ui_ticks.fetch_add(1) >= 40;
+    if (ready || expired) {
         esp_timer_stop(*static_cast<esp_timer_handle_t*>(timer));
+        if (!ready && !after_speech) {
+            s_mcp_ui_target.store(-1);
+            ESP_LOGW(TAG, "operation=mcp_open_ui result=timeout_busy");
+            return;
+        }
         if (!ScreenLvAsync(McpUiOpenNow)) {
             ESP_LOGW(TAG, "operation=mcp_open_ui result=queue_full");
         }
     }
 }
+
+static bool StartMcpUiOpen(int id, bool after_speech);
 
 static bool McpRequestOpenUi(const std::string& target) {
     int id = -1;
@@ -96,6 +110,17 @@ static bool McpRequestOpenUi(const std::string& target) {
     } else {
         return false;
     }
+    return StartMcpUiOpen(id, true);
+}
+
+// 書庫串流（契約 v2）：百問頁開著時對話一直佔著音訊，串流開不了；裝置回到待命就離開百問頁回首頁。
+static void McpReleaseVoiceForStream() {
+    if (ConversationPresentation::IsActive() && !StartMcpUiOpen(kMcpUiHome, false)) {
+        ESP_LOGW(TAG, "operation=stream_release_voice result=timer_failed");
+    }
+}
+
+static bool StartMcpUiOpen(int id, bool after_speech) {
     static esp_timer_handle_t timer = nullptr;
     static const bool created = [] {
         const esp_timer_create_args_t args = {
@@ -113,6 +138,7 @@ static bool McpRequestOpenUi(const std::string& target) {
     esp_timer_stop(timer);  // 未啟動時回 ESP_ERR_INVALID_STATE，可忽略
     s_mcp_ui_ticks.store(0);
     s_mcp_ui_spoke.store(false);
+    s_mcp_ui_after_speech.store(after_speech);
     s_mcp_ui_target.store(id);
     return esp_timer_start_periodic(timer, 500 * 1000) == ESP_OK;
 }
@@ -309,7 +335,7 @@ bool Application::Start() try {
     InitializeDeviceMcpTools(
         board,
         {SystemRequestReboot, [](const std::string& url) { return FirmwareUpdate::GetInstance().RequestManual(url); },
-         McpRequestOpenUi},
+         McpRequestOpenUi, McpReleaseVoiceForStream},
         [](const std::string& payload) { ConversationController::GetInstance().SendMcpMessage(payload); });
 
     AudioRuntime::GetInstance().StopIfUnused();
