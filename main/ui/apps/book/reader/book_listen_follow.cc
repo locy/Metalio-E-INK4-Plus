@@ -8,6 +8,7 @@
 #include "business/audiobook/audiobook_player.h"
 #include "business/audiobook/http_mp3_source.h"
 #include "sysmgmt/tasks/task_executor.h"
+#include "ui/apps/audiobook/audiobook_screen.h"
 #include "ui/apps/book/book_nav.h"
 #include "ui/apps/book/book_screen_priv.h"
 #include "ui/apps/standby/standby_screen.h"
@@ -49,7 +50,7 @@ static void StopTimer() {
 static bool ReaderVisible(const std::string& path) {
     const auto& st = Book_State();
     return st.reader.read_scr && lv_obj_is_valid(st.reader.read_scr) && lv_screen_active() == st.reader.read_scr &&
-           !StandbyPresentation::IsActive() && st.reader.read_chrome == BookUiState::ReadChrome::kReading &&
+           !StandbyPresentation::IsActive() && !AudiobookScreen::ScreenOffActive() && st.reader.read_chrome == BookUiState::ReadChrome::kReading &&
            st.reader.session && st.reader.session->IsOpen() && !st.reader.opening.load() &&
            !st.reader.standby_paused && !st.reader.deferred_cleanup && st.reader.session->Info().path == path &&
            !ReaderPageWorkPending() && s_reader_paint.seq.load() == s_reader_paint.done.load();

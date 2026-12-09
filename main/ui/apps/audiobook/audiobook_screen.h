@@ -12,8 +12,11 @@ public:
     static lv_obj_t* CreatePlayer();
 
     /**
-     * @brief 電源鍵攔截（進有聲書頁時以 PowerKey_SetInterceptor 掛上）：播放中進出關螢幕模式，可在任意任務呼叫
+     * @brief 電源鍵攔截（UiInitializeApplications 以 PowerKey_SetInterceptor 全域掛上）：播放中進出關螢幕模式，可在任意任務呼叫
      * @return true 表示已接手；false 表示不在播放也不在關螢幕模式，照原本流程進待機
      */
     static bool HandlePowerKey();
+
+    /** @brief 是否在關螢幕模式（遮罩蓋著，底下頁面不該再翻頁刷屏） */
+    static bool ScreenOffActive();
 };

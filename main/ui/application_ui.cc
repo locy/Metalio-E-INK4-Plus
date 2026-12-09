@@ -21,6 +21,7 @@
 #include "ui/common/runtime/screen_common_nav.h"
 #include "ui/common/runtime/page_lifecycle.h"
 #include "ui/apps/book/book_nav.h"
+#include "ui/common/runtime/input/boot_key_handler.h"
 #include "ui/apps/book/book_screen.h"
 #include "ui/apps/settings/network/network_screen.h"
 #include "ui/apps/standby/standby_screen.h"
@@ -160,6 +161,8 @@ void UiInitializeApplications() {
     ScreenConfigureNavigation({HomeScreen::Create, ReleaseReaderForSystemHome,
                                StandbyPresentation::IsActive, OpenNetworkSettings, PollApplicationNavigation,
                                OpenAudiobookPlayer});
+    // 有聲書（含語音開的書庫串流）可在任何頁面背景播放：開機就掛上，播放中電源鍵改進關螢幕模式
+    PowerKey_SetInterceptor(AudiobookScreen::HandlePowerKey);
 }
 
 

@@ -522,7 +522,7 @@ idf_component_register(
         mbedtls esp_timer efuse espcoredump 78__uart-uhci espressif__iot_eth esp_driver_i2c ${BOARD_REQUIRES}
         driver esp_driver_gpio esp_driver_i2s esp_driver_uart esp_driver_rmt esp_driver_ledc esp_driver_sdmmc esp_adc esp_lcd esp_hw_support esp_mm esp_event freertos log sdmmc
     PRIV_REQUIRES
-        esp_driver_usb_serial_jtag
+        esp_driver_usb_serial_jtag esp_ringbuf
         bt elf_loader espressif__zlib espressif__freetype espressif__esp_new_jpeg
         esp-wifi-connect esp-ml307 espressif__cjson 78__esp-opus-encoder 78__esp-opus espressif__esp_audio_codec
 )

@@ -6,6 +6,7 @@
 #include <climits>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <memory>
 #include <optional>
@@ -18,6 +19,7 @@
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/idf_additions.h>
+#include <freertos/ringbuf.h>
 #include <freertos/task.h>
 #include "boards/common/audio/audio_codec.h"
 #include "boards/common/audio/bluetooth/bluetooth_audio.h"
@@ -51,6 +53,7 @@ constexpr int kSaveAttempts = 3;
 constexpr int64_t kStreamAcquireWaitUs = 60LL * 1000 * 1000;  // 串流等對話歸還音訊的上限
 constexpr const char* kMarkPath = SD_APP_ROOT "/audiobooks/.stream.progress";  // 串流最後已知位置（隱藏檔，掃描會略過）
 constexpr uint64_t kOfflineRewindMs = 2000;  // 離線改播 SD 檔時往回退一點，比例換算有誤差
+constexpr uint32_t kPipeMs = 3000;           // 串流 PCM 緩衝長度（PSRAM）
 
 struct StreamReq {
     std::string url, title, chapter;
@@ -156,6 +159,104 @@ bool FileRead(void* ctx, uint64_t pos, void* dst, size_t len) {
     auto* f = static_cast<FILE*>(ctx);
     return pos <= LONG_MAX && std::fseek(f, static_cast<long>(pos), SEEK_SET) == 0 && std::fread(dst, 1, len, f) == len;
 }
+
+// 串流送音：播放任務解碼後先進 PSRAM 環形緩衝，獨立送音任務寫 DAC（I2S DMA 只墊約 0.1 秒）。
+// 跟讀翻頁 raster、TLS 等短暫搶 CPU／PSRAM 時，解碼慢一點有 3 秒緩衝墊著，不會立刻斷音；
+// 緩衝在播放中被放空（聽得到的斷音）時 underrun 計數 +1 並記 log，實機驗收看這個。
+class PcmPipe {
+public:
+    /** @brief 依輸出取樣率建緩衝與送音任務（常駐，只建一次） */
+    bool Ensure(uint32_t rate) {
+        if (rb_) return true;
+        const size_t bytes = (size_t(rate) * kPipeMs / 1000 * sizeof(int16_t)) & ~size_t(3);
+        rb_ = xRingbufferCreateWithCaps(bytes, RINGBUF_TYPE_BYTEBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!rb_) return false;
+        if (FirmwareCreateTask(Feed, "ab_out", 6 * 1024, this, configMAX_PRIORITIES - 2, nullptr, tskNO_AFFINITY,
+                               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+            vRingbufferDeleteWithCaps(rb_);
+            rb_ = nullptr;
+            return false;
+        }
+        return true;
+    }
+    /** @brief 送進緩衝；滿了就等送音任務消化（用 DAC 速率控制解碼節奏）。false＝音訊被系統接手 */
+    bool Push(const std::vector<int16_t>& pcm) {
+        if (!active_.load()) {  // Flush 後第一筆：新串流，計數歸零
+            pushed_ = 0;
+            written_.store(0);
+            underruns_.store(0);
+            lost_.store(false);
+            armed_.store(false);
+            draining_.store(false);
+            active_.store(true);
+        }
+        if (lost_.load()) return false;
+        if (xRingbufferSend(rb_, pcm.data(), pcm.size() * sizeof(int16_t), pdMS_TO_TICKS(kPipeMs + 1000)) != pdTRUE) {
+            return false;  // 送音任務卡住超過緩衝長度，當成音訊被接手
+        }
+        pushed_ += pcm.size();
+        return !lost_.load();
+    }
+    /** @brief 收掉這段播放：drain＝等緩衝播完（念完最後一句），否則丟棄。返回後不再寫 DAC，才能歸還音訊 */
+    void Flush(bool drain) {
+        if (!rb_ || !active_.load()) return;
+        if (drain) {
+            draining_.store(true);
+            const int64_t deadline = esp_timer_get_time() + int64_t(kPipeMs + 1000) * 1000;
+            while (!lost_.load() && written_.load() < pushed_ && esp_timer_get_time() < deadline) {
+                vTaskDelay(pdMS_TO_TICKS(20));
+            }
+        }
+        active_.store(false);
+        size_t n = 0;
+        while (void* p = xRingbufferReceiveUpTo(rb_, &n, 0, SIZE_MAX)) vRingbufferReturnItem(rb_, p);
+        while (busy_.load()) vTaskDelay(pdMS_TO_TICKS(5));  // 送音任務手上那一塊寫完（或丟掉）
+    }
+    uint64_t Pushed() const { return pushed_; }
+    uint64_t Written() const { return written_.load(); }
+    unsigned Underruns() const { return underruns_.load(); }
+
+private:
+    static void Feed(void* arg) {
+        auto& self = *static_cast<PcmPipe*>(arg);
+        std::vector<int16_t> pcm;
+        int64_t last_log = 0;
+        for (;;) {
+            self.busy_.store(true);  // 等待期間也算忙：Flush 要等這輪結束，避免丟棄後又寫一塊
+            size_t n = 0;
+            auto* p = static_cast<int16_t*>(xRingbufferReceiveUpTo(self.rb_, &n, pdMS_TO_TICKS(20), 1024));
+            if (!p) {
+                if (self.active_.load() && self.armed_.exchange(false) && !self.draining_.load()) {
+                    const unsigned count = self.underruns_.fetch_add(1) + 1;
+                    const int64_t now = esp_timer_get_time();
+                    if (now - last_log > 1000000) {
+                        last_log = now;
+                        ESP_LOGW(TAG, "operation=stream_out result=underrun count=%u", count);
+                    }
+                }
+                self.busy_.store(false);
+                continue;
+            }
+            pcm.assign(p, p + n / sizeof(int16_t));
+            vRingbufferReturnItem(self.rb_, p);
+            if (self.active_.load() && !self.lost_.load()) {
+                if (AudioRuntime::GetInstance().WriteLocalPlayback(&g_owner_token, pcm)) {
+                    self.written_.fetch_add(pcm.size());
+                    self.armed_.store(true);
+                } else {
+                    self.lost_.store(true);
+                }
+            }
+            self.busy_.store(false);
+        }
+    }
+
+    RingbufHandle_t rb_ = nullptr;
+    uint64_t pushed_ = 0;                // 只有播放任務讀寫
+    std::atomic<uint64_t> written_{0};  // 已寫進 DAC 的樣本數
+    std::atomic<unsigned> underruns_{0};
+    std::atomic<bool> active_{false}, lost_{false}, busy_{false}, armed_{false}, draining_{false};
+};
 
 // 本地播放通道；比照 AppAudioOutput：codec 啟動會讀 NVS，須在 Audio 網域（內部 RAM 堆疊）執行
 class Output {
@@ -521,6 +622,11 @@ private:
                 EndStream("error");
                 return;
             }
+            if (!pipe_.Ensure(OutRate())) {
+                Stop("記憶體不足，無法播放");
+                EndStream("error");
+                return;
+            }
             s.number = s.src->number();
             s.start_ratio = s.src->start_ratio();
             s.chars = s.src->chars();
@@ -545,14 +651,14 @@ private:
         }
         pcm_.clear();
         s.resampler.Push(raw_.data(), raw_.size() / st.Channels(), pcm_);
-        if (!pcm_.empty() && !AudioRuntime::GetInstance().WriteLocalPlayback(&g_owner_token, pcm_)) {
+        if (!pcm_.empty() && !pipe_.Push(pcm_)) {
             // 語音對話接手：暫停並回報 preempt；對話結束後由 server 重開新串流（契約 v2）
             Stop("音訊被系統佔用，已暫停");
             EndStream("preempt");
             return;
         }
-        s.played = st.FrameEnd();
-        s.pos_ms = st.PositionMs();
+        s.marks.push_back({pipe_.Pushed(), st.FrameEnd(), st.PositionMs()});
+        UpdatePlayed(s);
         if (esp_timer_get_time() - last_publish_ > 250 * 1000) Publish();
     }
 
@@ -577,6 +683,12 @@ private:
     // 收掉串流：歸還音訊、先發布最終位元組（StopStream 在等），關掉 GET 後才 POST stop；
     // 再把最後已知位置存到 SD（P3 離線退回用）：server 有回就用它的句子位置，送不出去就用位元組估算
     void EndStream(const char* reason) {
+        pipe_.Flush(std::strcmp(reason, "end") == 0);  // 念完才收就播完緩衝，其餘丟棄，played 只算真正出聲的
+        UpdatePlayed(*stream_);
+        stream_->marks.clear();
+        if (stream_->src || stream_->played) {
+            ESP_LOGI(TAG, "operation=stream_out result=closed reason=%s underruns=%u", reason, pipe_.Underruns());
+        }
         output_.Release();
         last_ = std::move(stream_);
         last_->src.reset();
@@ -823,8 +935,15 @@ private:
         g.status = std::move(s);
     }
 
+    struct PlayMark {
+        uint64_t samples;  // 推進緩衝的累計樣本數
+        uint64_t bytes;    // 對應的 MP3 位元組
+        uint64_t ms;
+    };
+
     struct Stream {
         StreamReq req;
+        std::deque<PlayMark> marks;
         std::unique_ptr<audiobook::HttpMp3Source> src;
         audiobook::Resampler resampler;
         uint32_t rate = 0;
@@ -836,6 +955,16 @@ private:
         uint32_t chars = 0;
     };
 
+    // 緩衝裡的音還沒出聲：played／pos_ms 只推進到送音任務已寫進 DAC 的那一點
+    void UpdatePlayed(Stream& s) {
+        const uint64_t written = pipe_.Written();
+        while (!s.marks.empty() && s.marks.front().samples <= written) {
+            s.played = s.marks.front().bytes;
+            s.pos_ms = s.marks.front().ms;
+            s.marks.pop_front();
+        }
+    }
+
     std::unique_ptr<Stream> stream_;  // 播放中的串流
     std::unique_ptr<Stream> last_;    // 剛結束的串流，播放頁繼續顯示書名
     std::vector<int16_t> raw_;
@@ -843,6 +972,7 @@ private:
     Progress progress_;
     Track track_;
     Output output_;
+    PcmPipe pipe_;
     std::vector<int16_t> pcm_;
     std::vector<audiobook::Chapter> chapters_;  // 目前章節檔的章節
     uint64_t dur_ms_ = 0;                       // 目前章節檔長度

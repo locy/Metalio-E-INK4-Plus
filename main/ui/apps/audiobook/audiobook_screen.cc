@@ -22,7 +22,6 @@
 #include "ui/common/drawing/font/ui_fonts.h"
 #include "ui/common/drawing/ui_theme.h"
 #include "ui/common/runtime/haptic_feedback.h"
-#include "ui/common/runtime/input/boot_key_handler.h"
 #include "ui/common/runtime/input/vk_key_handler.h"
 #include "ui/common/runtime/lvgl/ui_dispatch.h"
 #include "ui/common/runtime/modal.h"
@@ -619,6 +618,10 @@ void ResetPlayerPointers() {
 
 }  // namespace
 
+bool AudiobookScreen::ScreenOffActive() {
+    return s_screen_off_want.load();
+}
+
 bool AudiobookScreen::HandlePowerKey() {
     const bool active = s_screen_off_want.load();
     const bool playing = Audiobook::GetStatus().playing;
@@ -629,7 +632,6 @@ bool AudiobookScreen::HandlePowerKey() {
 }
 
 lv_obj_t* AudiobookScreen::Create() {
-    PowerKey_SetInterceptor(HandlePowerKey);  // 播放只能從有聲書頁面開始，進頁掛上即可
     auto* screen = NewScreen();
     const int top = ScreenStatusBarHeight() + 8;
     Label(screen, "有聲書", top, 48, UiFont(UiFontRole::TitleEmphasis));
@@ -679,7 +681,6 @@ lv_obj_t* AudiobookScreen::Create() {
 }
 
 lv_obj_t* AudiobookScreen::CreatePlayer() {
-    PowerKey_SetInterceptor(HandlePowerKey);
     auto* screen = NewScreen();
     const int top = ScreenStatusBarHeight() + 12;
     const int width = LV_HOR_RES - kPad * 2;

@@ -230,6 +230,9 @@ esp_err_t PowerLifecycleBeginBatteryShutdown(bool low_voltage) {
 }
 
 void PowerLifecyclePrepareStandbyOverlay() {
+    // 還沒標記待機、Wi-Fi 也還沒關：先停有聲書並送書庫串流 stop（逾時 1.5 秒），server 進度才存得到。
+    // 等待上限 3 秒＝播放任務可能卡在串流讀取（最多 1 秒）＋stop 1.5 秒
+    Audiobook::PrepareStandby(3000);
     UiPrepareStandbyOverlay();
 }
 
