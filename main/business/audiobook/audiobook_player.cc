@@ -225,7 +225,12 @@ public:
         active_.store(false);
         size_t n = 0;
         while (void* p = xRingbufferReceiveUpTo(rb_, &n, 0, SIZE_MAX)) vRingbufferReturnItem(rb_, p);
-        while (busy_.load()) vTaskDelay(pdMS_TO_TICKS(5));  // 送音任務手上那一塊寫完（或丟掉）
+        // 等送音任務跑完目前這一輪（手上那塊寫完或丟掉；之後 active_=false 不會再寫）。
+        // 不能等 busy_ 變 false：Feed 等下一塊時也算忙，幾乎一直是 true，舊寫法又因 100 Hz tick 下
+        // pdMS_TO_TICKS(5)=0 變成空轉，2.0.130 實機在串流中開對話時卡死 CPU0（task_wdt）。
+        const uint32_t loop = loops_.load();
+        const int64_t until = esp_timer_get_time() + 300 * 1000;
+        while (busy_.load() && loops_.load() == loop && esp_timer_get_time() < until) vTaskDelay(1);
     }
     uint64_t Pushed() const { return pushed_; }
     uint64_t Written() const { return written_.load(); }
@@ -250,6 +255,7 @@ private:
                     }
                 }
                 self.busy_.store(false);
+                self.loops_.fetch_add(1);
                 continue;
             }
             pcm.assign(p, p + n / sizeof(int16_t));
@@ -263,6 +269,7 @@ private:
                 }
             }
             self.busy_.store(false);
+            self.loops_.fetch_add(1);
         }
     }
 
@@ -271,6 +278,7 @@ private:
     std::atomic<uint64_t> written_{0};  // 已寫進 DAC 的樣本數
     std::atomic<unsigned> underruns_{0};
     std::atomic<bool> active_{false}, lost_{false}, busy_{false}, armed_{false}, draining_{false};
+    std::atomic<uint32_t> loops_{0};     // Feed 每跑完一輪 +1，Flush 用來確認這輪已結束
 };
 
 // 本地播放通道；比照 AppAudioOutput：codec 啟動會讀 NVS，須在 Audio 網域（內部 RAM 堆疊）執行
