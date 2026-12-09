@@ -27,6 +27,7 @@
 #include "infra/storage/sd_paths.h"
 #include "infra/tasks/task_create.h"
 #include "audiobook_cover.h"
+#include "http_mp3_source.h"
 #include "m4a_demux.h"
 #include "pcm_source.h"
 #include "sysmgmt/audio/audio_runtime.h"
@@ -47,6 +48,11 @@ constexpr int64_t kSaveIntervalUs = 30LL * 1000 * 1000;  // 播放中定期存�
 constexpr uint64_t kChapterRewindMs = 3000;              // 章節開頭幾秒內按上一章才跳到前一章
 constexpr int kMaxDecodeErrors = 50;                     // 連續解碼失敗上限，超過視為檔案損毀
 constexpr int kSaveAttempts = 3;
+constexpr int64_t kStreamAcquireWaitUs = 60LL * 1000 * 1000;  // 串流等對話歸還音訊的上限
+
+struct StreamReq {
+    std::string url, title, chapter;
+};
 
 // UI 下的指令與工作任務發布的狀態，全部經 mu 保護
 struct Shared {
@@ -60,6 +66,8 @@ struct Shared {
     bool standby_done = false;
     std::string unload_path;        // 刪書前要求：這本若正載入就先關檔卸載
     bool unload_done = false;
+    std::optional<StreamReq> stream_open;  // 待開始的 server 串流
+    bool stream_stop = false;              // 要求停止串流（reason=pause）
     Status status;
 };
 
@@ -317,8 +325,12 @@ private:
         bool restart = false;
         bool prepare_standby = false;
         std::string unload;
+        std::optional<StreamReq> stream_open;
+        bool stream_stop = false;
         {
             std::lock_guard<std::mutex> lock(g.mu);
+            stream_open.swap(g.stream_open);
+            std::swap(stream_stop, g.stream_stop);
             std::swap(prepare_standby, g.standby_req);
             unload.swap(g.unload_path);
             next.swap(g.open);
@@ -342,7 +354,19 @@ private:
             std::lock_guard<std::mutex> lock(g.mu);
             g.unload_done = true;
         }
+        if (stream_ && (stream_stop || stream_open || next)) EndStream(stream_stop ? "pause" : "switch");
+        if (stream_open) {
+            Idle();
+            track_.Close();
+            book_.reset();  // 串流期間不保留本地書；要聽回去從書庫再開
+            error_.clear();
+            last_.reset();
+            stream_ = std::make_unique<Stream>();
+            stream_->req = std::move(*stream_open);
+            Publish();
+        }
         if (prepare_standby) {
+            if (stream_) EndStream("pause");
             // SD 仍准入：先關檔存進度，之後的待機判斷就不會在 SD 關閉後才存而失敗
             {
                 // 待切換的書與尚未套用的跳轉放回去，醒來後照常處理
@@ -360,7 +384,14 @@ private:
             return;
         }
         if (next) Load(std::move(*next));
-        if (!book_) return;
+        if (stream_) {
+            StepStream();
+            return;
+        }
+        if (!book_) {
+            if (playing_) Stop(last_ ? "串流已結束，請用語音重新開始" : nullptr);  // 否則 playing_ 會讓 Run 空轉
+            return;
+        }
         if (restart) Jump(0, 0);
         if (chapter) MoveChapter(chapter);
         if (seek) {
@@ -402,6 +433,7 @@ private:
 
     void Load(BookEntry book) {
         if (book_ && book_->path == book.path) return;  // 同一本：只恢復播放
+        last_.reset();
         Idle();
         track_.Close();
         book_ = std::move(book);
@@ -419,9 +451,82 @@ private:
         return book_->folder ? book_->path + "/" + book_->tracks[track] : book_->path;
     }
 
-    bool OpenTrack() {
+    static uint32_t OutRate() {
         auto* codec = Board::GetInstance().GetAudioCodec();
-        const uint32_t rate = codec ? static_cast<uint32_t>(codec->output_sample_rate()) : 16000;
+        return codec ? static_cast<uint32_t>(codec->output_sample_rate()) : 16000;
+    }
+
+    // server 串流一幀：HTTP → MP3 解碼 → 重取樣 → 本地播放通道；played 只算已寫進 DAC 的幀
+    void StepStream() {
+        if (!playing_ || PowerLifecycleIsStandby() || PowerLifecycleIsStandbyResuming()) {
+            if (playing_) Stop("待機中已暫停");
+            EndStream("pause");
+            return;
+        }
+        Stream& s = *stream_;
+        // 語音選書時對話還在念回覆、佔著音訊：先等它歸還，再開 GET（server 才不會白白先合成）
+        if (!output_.Acquired()) {
+            if (!BluetoothAudio_ModeReady() || esp_timer_get_time() - s.since_us > kStreamAcquireWaitUs) {
+                if (!AcquireOutput()) {  // 失敗原因已由 AcquireOutput 寫入狀態
+                    EndStream("preempt");
+                    return;
+                }
+            } else if (!output_.Acquire()) {
+                vTaskDelay(pdMS_TO_TICKS(100));
+                return;
+            }
+        }
+        if (!s.src) {
+            s.src = std::make_unique<audiobook::HttpMp3Source>();
+            std::string error;
+            if (!s.src->Open(s.req.url, error)) {
+                Stop(error.c_str());
+                EndStream("error");
+                return;
+            }
+        }
+        const int n = s.src->Next(raw_);
+        if (n == audiobook::Mp3Stream::kWait) return;  // 讀取每次最多卡 1 秒，不會空轉
+        if (n == 0) {
+            ESP_LOGI(TAG, "operation=stream result=end played_bytes=%llu", static_cast<unsigned long long>(s.played));
+            Stop(nullptr);
+            EndStream("end");
+            return;
+        }
+        if (n < 0) {
+            Stop("書庫串流中斷");
+            EndStream("error");
+            return;
+        }
+        const auto& st = s.src->Stream();
+        if (st.SampleRate() != s.rate) {
+            s.rate = st.SampleRate();
+            s.resampler.Configure(s.rate, st.Channels(), OutRate());
+        }
+        pcm_.clear();
+        s.resampler.Push(raw_.data(), raw_.size() / st.Channels(), pcm_);
+        if (!pcm_.empty() && !AudioRuntime::GetInstance().WriteLocalPlayback(&g_owner_token, pcm_)) {
+            // 語音對話接手：暫停並回報，對話結束後不自動續播（契約 v1）
+            Stop("音訊被系統佔用，已暫停");
+            EndStream("preempt");
+            return;
+        }
+        s.played = st.FrameEnd();
+        s.pos_ms = st.PositionMs();
+        if (esp_timer_get_time() - last_publish_ > 250 * 1000) Publish();
+    }
+
+    // 收掉串流：歸還音訊、先發布最終位元組（StopStream 在等），關掉 GET 後才 POST stop
+    void EndStream(const char* reason) {
+        output_.Release();
+        last_ = std::move(stream_);
+        last_->src.reset();
+        Publish();
+        audiobook::PostStreamStop(last_->req.url, last_->played, reason);
+    }
+
+    bool OpenTrack() {
+        const uint32_t rate = OutRate();
         std::string error;
         if (!track_.Open(TrackPath(progress_.track), rate, error)) {
             Stop(error.c_str());
@@ -566,6 +671,15 @@ private:
             s.chapter_count = static_cast<int>(chapters_.size());
             s.chapter = ChapterIndex(chapters_, s.pos_ms);
             if (s.chapter >= 0) s.chapter_title = chapters_[s.chapter].title;
+        } else if (const Stream* st = stream_ ? stream_.get() : last_.get()) {
+            // 播放頁沿用單檔書版面：章名放在 track_name
+            s.loaded = s.stream = true;
+            s.streaming = stream_ != nullptr;
+            s.title = st->req.title.empty() ? "書庫朗讀" : st->req.title;
+            s.track_name = st->req.chapter;
+            s.track_count = 1;
+            s.pos_ms = st->pos_ms;
+            s.played_bytes = st->played;
         }
         s.error = error_;
         std::lock_guard<std::mutex> lock(g.mu);
@@ -573,6 +687,19 @@ private:
         g.status = std::move(s);
     }
 
+    struct Stream {
+        StreamReq req;
+        std::unique_ptr<audiobook::HttpMp3Source> src;
+        audiobook::Resampler resampler;
+        uint32_t rate = 0;
+        uint64_t played = 0;  // 已寫進 DAC 的 MP3 位元組
+        uint64_t pos_ms = 0;
+        int64_t since_us = esp_timer_get_time();
+    };
+
+    std::unique_ptr<Stream> stream_;  // 播放中的串流
+    std::unique_ptr<Stream> last_;    // 剛結束的串流，播放頁繼續顯示書名
+    std::vector<int16_t> raw_;
     std::optional<BookEntry> book_;
     Progress progress_;
     Track track_;
@@ -814,6 +941,40 @@ bool PrepareStandby(uint32_t timeout_ms) {
 Status GetStatus() {
     std::lock_guard<std::mutex> lock(g.mu);
     return g.status;
+}
+
+void OpenStream(const std::string& url, const std::string& title, const std::string& chapter) {
+    {
+        std::lock_guard<std::mutex> lock(g.mu);
+        g.stream_open = StreamReq{url, title, chapter};
+        g.open.reset();
+        g.want_play = true;
+        g.status.error.clear();
+    }
+    EnsureTask();
+    Wake();
+}
+
+bool StopStream(uint32_t wait_ms, uint64_t& played_bytes) {
+    {
+        std::lock_guard<std::mutex> lock(g.mu);
+        if (!g.status.streaming && !g.stream_open) return false;
+        g.stream_open.reset();
+        g.stream_stop = true;
+        g.want_play = false;
+        g.status.playing = false;
+    }
+    Wake();
+    const int64_t deadline = esp_timer_get_time() + int64_t(wait_ms) * 1000;
+    for (;;) {
+        {
+            std::lock_guard<std::mutex> lock(g.mu);
+            played_bytes = g.status.played_bytes;
+            if (!g.status.streaming) return true;
+        }
+        if (esp_timer_get_time() > deadline) return true;  // 播放任務還卡在讀取：回目前已播數，stop 照樣會送
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
 }
 
 }  // namespace Audiobook

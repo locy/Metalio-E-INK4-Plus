@@ -198,8 +198,84 @@ private:
     const char* error_ = "";
 };
 
+class Mp3StreamImpl : public Mp3Stream {
+public:
+    Mp3StreamImpl(Pull pull, void* ctx) : pull_(pull), ctx_(ctx), buf_(kStreamBuf) { mp3dec_init(&dec_); }
+
+    int Next(std::vector<int16_t>& pcm) override {
+        pcm.clear();
+        for (int guard = 0; guard < 64; ++guard) {
+            // minimp3 要看到「整幀＋下一幀頭」才肯解，資料不足會重設解碼器並丟資料；水位以下先補
+            while (len_ < kStreamLow && !eof_) {
+                if (head_) memmove(buf_.data(), buf_.data() + head_, len_);
+                head_ = 0;
+                const int r = pull_(ctx_, buf_.data() + len_, std::min<size_t>(buf_.size() - len_, 1024));
+                if (r > 0) {
+                    len_ += size_t(r);
+                } else if (r == 0) {
+                    if (HasWholeFrame()) break;  // 逾時但手上還有完整幀：先播
+                    return kWait;
+                } else {
+                    eof_ = true;
+                    failed_ = r != kPullEnd;
+                }
+            }
+            if (len_ == 0) return failed_ ? -1 : 0;
+            mp3d_sample_t out[MINIMP3_MAX_SAMPLES_PER_FRAME];
+            mp3dec_frame_info_t info;
+            const int n = mp3dec_decode_frame(&dec_, buf_.data() + head_, int(len_), out, &info);
+            // 找不到幀時 frame_bytes 是整段長度：丟掉；串流尾端的殘幀也在這裡被丟掉
+            Consume(info.frame_bytes > 0 ? size_t(info.frame_bytes) : len_);
+            if (n <= 0) continue;
+            if (!rate_) {
+                rate_ = uint32_t(info.hz);
+                channels_ = uint8_t(info.channels);
+            } else if (uint32_t(info.hz) != rate_ || info.channels != channels_) {
+                return -1;  // 串流參數中途改變不支援
+            }
+            pcm.assign(out, out + size_t(n) * info.channels);
+            decoded_ += uint64_t(n);
+            frame_end_ = pos_;
+            return 1;
+        }
+        return -1;  // 連續 64 段都解不出來：不是 MP3
+    }
+
+    uint64_t FrameEnd() const override { return frame_end_; }
+    uint64_t PositionMs() const override { return rate_ ? decoded_ * 1000 / rate_ : 0; }
+    uint32_t SampleRate() const override { return rate_; }
+    uint8_t Channels() const override { return channels_; }
+
+private:
+    static constexpr size_t kStreamBuf = 8 * 1024;
+    static constexpr size_t kStreamLow = 3 * 1024;  // > 最大 Layer III 幀（1441）×2
+
+    bool HasWholeFrame() const {
+        Header h, next;
+        const uint8_t* p = buf_.data() + head_;
+        return len_ >= 4 && ParseHeader(p, h) && h.frame_bytes + 4 <= len_ && ParseHeader(p + h.frame_bytes, next);
+    }
+    void Consume(size_t n) {
+        n = std::min(n, len_);
+        head_ += n;
+        len_ -= n;
+        pos_ += n;
+    }
+
+    Pull pull_;
+    void* ctx_;
+    mp3dec_t dec_;
+    std::vector<uint8_t> buf_;
+    size_t head_ = 0, len_ = 0;
+    uint64_t pos_ = 0, frame_end_ = 0, decoded_ = 0;
+    uint32_t rate_ = 0;
+    uint8_t channels_ = 0;
+    bool eof_ = false, failed_ = false;
+};
+
 }  // namespace
 
 std::unique_ptr<PcmSource> MakeMp3Source() { return std::make_unique<Mp3Source>(); }
+std::unique_ptr<Mp3Stream> MakeMp3Stream(Pull pull, void* ctx) { return std::make_unique<Mp3StreamImpl>(pull, ctx); }
 
 }  // namespace audiobook

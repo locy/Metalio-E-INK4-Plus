@@ -39,6 +39,9 @@ struct Status {
     uint64_t pos_ms = 0;        // 章節檔內位置
     uint64_t dur_ms = 0;        // 章節檔長度，0 表示尚未開檔
     std::string error;          // 最近一次錯誤，空字串表示沒有
+    bool stream = false;        // 正在（或剛才）播 server 串流；書名在 title、章名在 track_name
+    bool streaming = false;     // 串流連線仍在（停止後為 false）
+    uint64_t played_bytes = 0;  // 串流已送進 DAC 的 MP3 位元組
 };
 
 /** @brief 選書並開始播放；同一本書只會恢復播放。從 sidecar 讀進度續播 */
@@ -60,5 +63,11 @@ void Restart();
 bool PrepareStandby(uint32_t timeout_ms);
 
 Status GetStatus();
+
+/** @brief 播 server 書庫串流（L2）：卸下目前的書；已在播別的串流就先停（reason=switch）。非阻塞 */
+void OpenStream(const std::string& url, const std::string& title, const std::string& chapter);
+
+/** @brief 停止串流並回報 server（reason=pause），最多等 wait_ms 讓播放任務收尾；回傳最終已播位元組，沒在串流回 false */
+bool StopStream(uint32_t wait_ms, uint64_t& played_bytes);
 
 }  // namespace Audiobook

@@ -1,5 +1,6 @@
 // 主機端最小測試：自然排序、書庫上限、進度 sidecar、降取樣、M4A 拆檔與章節。
 // 執行：tests/audiobook/run.sh（需要 g++ 與 ffmpeg）
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +16,56 @@ using namespace audiobook;
 static bool FileRead(void* ctx, uint64_t pos, void* dst, size_t len) {
     auto* f = static_cast<FILE*>(ctx);
     return fseek(f, long(pos), SEEK_SET) == 0 && fread(dst, 1, len, f) == len;
+}
+
+// 串流：每次只給一點資料、穿插逾時（回 0），結尾可選擇正常結束或中斷
+struct Feed {
+    std::vector<uint8_t> data;
+    size_t pos = 0, calls = 0;
+    bool fail = false;  // true：讀到一半就斷線
+};
+
+static int FeedPull(void* ctx, uint8_t* dst, size_t len) {
+    auto* f = static_cast<Feed*>(ctx);
+    if (++f->calls % 3 == 0) return 0;  // 模擬 server 合成空檔
+    const size_t limit = f->fail ? f->data.size() / 2 : f->data.size();
+    if (f->pos >= limit) return f->fail ? kPullError : kPullEnd;
+    const size_t n = std::min<size_t>({len, 700, limit - f->pos});
+    memcpy(dst, f->data.data() + f->pos, n);
+    f->pos += n;
+    return int(n);
+}
+
+static void TestStream(const char* path) {
+    FILE* file = fopen(path, "rb");
+    assert(file);
+    Feed feed;
+    uint8_t chunk[4096];
+    for (size_t n; (n = fread(chunk, 1, sizeof(chunk), file)) > 0;) feed.data.insert(feed.data.end(), chunk, chunk + n);
+    fclose(file);
+    for (const bool fail : {false, true}) {
+        feed.pos = feed.calls = 0;
+        feed.fail = fail;
+        auto s = MakeMp3Stream(FeedPull, &feed);
+        std::vector<int16_t> pcm;
+        uint64_t samples = 0, last_end = 0;
+        int r;
+        while ((r = s->Next(pcm)) == 1 || r == Mp3Stream::kWait) {
+            if (r == Mp3Stream::kWait) continue;  // 手上沒有完整幀又逾時
+            assert(s->FrameEnd() > last_end && s->FrameEnd() <= feed.pos);  // 只算已解碼、不超過已下載
+            last_end = s->FrameEnd();
+            samples += pcm.size();
+        }
+        assert(s->SampleRate() == 24000 && s->Channels() == 1);
+        if (fail) {
+            assert(r == -1 && last_end <= feed.data.size() / 2 && last_end + 200 >= feed.data.size() / 2);
+        } else {
+            // 24k CBR 48 kbps 每幀 144 位元組：除最後殘幀外全部解完
+            assert(r == 0 && last_end + 144 >= feed.data.size() && samples >= 24000 * 5);
+            printf("stream ok: %llu bytes played of %zu, %llu ms\n", (unsigned long long)last_end, feed.data.size(),
+                   (unsigned long long)s->PositionMs());
+        }
+    }
 }
 
 static void TestDemux(const char* path, bool expect_chapters) {
@@ -164,7 +215,9 @@ int main(int argc, char** argv) {
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string path = argv[i];
         const std::string ext = path.substr(path.size() - 4);
-        if (ext == ".mp3" || ext == ".wav") {  // 旗標格式：「取樣率:聲道」
+        if (argv[i + 1][0] == 's') {
+            TestStream(argv[i]);
+        } else if (ext == ".mp3" || ext == ".wav") {  // 旗標格式：「取樣率:聲道」
             TestPcm(argv[i], ext == ".wav", uint32_t(atoi(argv[i + 1])), uint8_t(atoi(strchr(argv[i + 1], ':') + 1)));
         } else {
             TestDemux(argv[i], argv[i + 1][0] == '1');

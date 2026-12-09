@@ -28,6 +28,7 @@
 #include "business/conversation/vision/camera_vision.h"
 #include "boards/common/storage/SdCardManager.hpp"
 #include "boards/common/storage/sd_directory_page.h"
+#include "business/audiobook/audiobook_player.h"
 #include "business/reader/book_bookmark_jobs.h"
 #include "business/reader/book_home_snapshot.h"
 #include "business/reader/book_library.h"
@@ -1035,6 +1036,51 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                                cJSON_AddItemToArray(arr, cJSON_CreateString(TitleFromPath(p.c_str()).c_str()));
                            }
                        }
+                       return json;
+                   });
+
+    // server 書庫朗讀串流（L2 契約 v1）。server 看工具清單有 self.book.stream 才走串流；描述未進語系表（給 server 用）
+    server.AddTool("self.book.stream",
+                   "Play a server library reading stream (MP3 over HTTP) in the background; stops any current stream "
+                   "first. Returns immediately; connecting is asynchronous.\n播放 server 書庫朗讀串流（背景播放）。",
+                   PropertyList({Property("url", kPropertyTypeString), Property("title", kPropertyTypeString, std::string("")),
+                                 Property("chapter", kPropertyTypeString, std::string(""))}),
+                   [](const PropertyList& properties) -> ReturnValue {
+                       const std::string url = properties["url"].value<std::string>();
+                       cJSON* json = NewJsonObject();
+                       if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
+                           cJSON_AddBoolToObject(json, "ok", false);
+                           cJSON_AddStringToObject(json, "error", "url must be http(s)");
+                           return json;
+                       }
+                       Audiobook::OpenStream(url, properties["title"].value<std::string>(),
+                                             properties["chapter"].value<std::string>());
+                       cJSON_AddBoolToObject(json, "ok", true);
+                       return json;
+                   });
+
+    server.AddTool("self.book.stop", "Stop the library reading stream and report progress to the server.\n停止書庫朗讀串流。",
+                   PropertyList(), [](const PropertyList&) -> ReturnValue {
+                       uint64_t played = 0;
+                       const bool was = Audiobook::StopStream(800, played);  // 契約：1 秒內回
+                       cJSON* json = NewJsonObject();
+                       cJSON_AddBoolToObject(json, "ok", was);
+                       if (was) {
+                           cJSON_AddNumberToObject(json, "played_bytes", static_cast<double>(played));
+                       } else {
+                           cJSON_AddStringToObject(json, "error", "not streaming");
+                       }
+                       return json;
+                   });
+
+    server.AddTool("self.book.status", "Library reading stream status.\n書庫朗讀串流狀態。", PropertyList(),
+                   [](const PropertyList&) -> ReturnValue {
+                       const auto st = Audiobook::GetStatus();
+                       cJSON* json = NewJsonObject();
+                       cJSON_AddBoolToObject(json, "playing", st.streaming && st.playing);
+                       cJSON_AddStringToObject(json, "title", st.stream ? st.title.c_str() : "");
+                       cJSON_AddStringToObject(json, "chapter", st.stream ? st.track_name.c_str() : "");
+                       cJSON_AddNumberToObject(json, "played_bytes", static_cast<double>(st.stream ? st.played_bytes : 0));
                        return json;
                    });
 

@@ -16,10 +16,12 @@ python3 -c "import sys;p=sys.argv[1];d=open(p,'rb').read();assert d.count(b'chpl
 ffmpeg -v error "${SRC[@]}" -ac 2 -c:a libmp3lame -b:a 128k -write_xing 0 "$TMP/cbr.mp3"
 ffmpeg -v error "${SRC[@]}" -ac 2 -c:a libmp3lame -q:a 4 "$TMP/vbr.mp3"
 ffmpeg -v error -f lavfi -i "sine=frequency=440:duration=6:sample_rate=22050" -ac 1 -c:a libmp3lame -b:a 64k "$TMP/mono22.mp3"
+# 串流格式同 server（EdgeTTS 24 kHz mono 48 kbps CBR），不寫 ID3／Xing
+ffmpeg -v error -f lavfi -i "sine=frequency=440:duration=6:sample_rate=24000" -ac 1 -c:a libmp3lame -b:a 48k -write_xing 0 -id3v2_version 0 -f mp3 "$TMP/stream24.mp3"
 ffmpeg -v error -f lavfi -i "sine=frequency=440:duration=6:sample_rate=8000" -ac 1 -c:a pcm_s16le "$TMP/a.wav"
 ffmpeg -v error -f lavfi -i "sine=frequency=440:duration=6:sample_rate=48000" -ac 2 -c:a pcm_s16le "$TMP/b.wav"
 g++ -std=c++17 -Wall -Wextra -O1 -I "$ROOT/main" -o "$TMP/t" "$ROOT/tests/audiobook/audiobook_host_test.cc" \
     "$ROOT/main/business/audiobook/audiobook_core.cc" "$ROOT/main/business/audiobook/m4a_demux.cc" "$ROOT/main/business/audiobook/mp3_reader.cc" \
     "$ROOT/main/business/audiobook/wav_reader.cc"
 "$TMP/t" "$TMP/book.m4b" 1 "$TMP/nero.m4a" 1 "$TMP/plain.m4a" 0 "$TMP/book.m4b.qt.m4b" 1 \
-    "$TMP/cbr.mp3" 44100:2 "$TMP/vbr.mp3" 44100:2 "$TMP/mono22.mp3" 22050:1 "$TMP/a.wav" 8000:1 "$TMP/b.wav" 48000:2
+    "$TMP/cbr.mp3" 44100:2 "$TMP/vbr.mp3" 44100:2 "$TMP/mono22.mp3" 22050:1 "$TMP/a.wav" 8000:1 "$TMP/b.wav" 48000:2 "$TMP/stream24.mp3" s
