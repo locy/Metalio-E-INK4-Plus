@@ -9,6 +9,29 @@
 #include "boards/common/power/bq27220/bq27220_gauge.h"
 #include "boards/common/bus/flash_access.h"
 
+// 每 30 秒列出 stack 剩不到 768 B 的任務（只列新低）。Log V2 每次呼叫 log 會多吃 stack，
+// 用這個在實機上確認 3～4 KB 的小 stack 任務還有餘裕。陣列放 PSRAM，不吃 internal RAM。
+static void LogLowStacks() {
+    static uint32_t lowest[64] = {};
+    static TaskHandle_t handles[64] = {};
+    const UBaseType_t n = uxTaskGetNumberOfTasks() + 4;
+    auto* st = static_cast<TaskStatus_t*>(heap_caps_malloc(n * sizeof(TaskStatus_t), MALLOC_CAP_SPIRAM));
+    if (!st) return;
+    const UBaseType_t got = uxTaskGetSystemState(st, n, nullptr);
+    for (UBaseType_t i = 0; i < got; ++i) {
+        const uint32_t hwm = st[i].usStackHighWaterMark;  // ESP-IDF 單位是 byte
+        if (hwm >= 768) continue;
+        size_t slot = 0;
+        while (slot < 64 && handles[slot] && handles[slot] != st[i].xHandle) ++slot;
+        if (slot == 64) continue;
+        if (handles[slot] && hwm >= lowest[slot]) continue;
+        handles[slot] = st[i].xHandle;
+        lowest[slot] = hwm;
+        ESP_LOGW("系统监控", "@@@栈    | %s 剩余 %u B", st[i].pcTaskName, static_cast<unsigned>(hwm));
+    }
+    heap_caps_free(st);
+}
+
 void SystemMonitor_Start() {
     const BaseType_t result = FirmwareCreateTask(
         [](void*) {
@@ -111,6 +134,8 @@ void SystemMonitor_Start() {
                     }
                 }
 
+                static unsigned stack_tick = 0;
+                if (++stack_tick % 10 == 0) LogLowStacks();
                 last_loop_end_us = static_cast<uint64_t>(esp_timer_get_time());
             }
         },
