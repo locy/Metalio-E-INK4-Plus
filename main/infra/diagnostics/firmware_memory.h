@@ -101,11 +101,11 @@ inline bool FirmwarePsramCanAllocate(size_t bytes, size_t working = 0) {
 inline std::mutex firmware_internal_budget_mutex;  // 保护任务创建、JPEG 工作区及图像和正文的内部 RAM 回退分配
 
 /** @brief 供统一任务创建入口估算内部 RAM 余量；调用方须串行保护检查与创建。 */
-inline bool FirmwareTaskMemoryAvailable(size_t stack_bytes, uint32_t stack_caps) {
+inline bool FirmwareTaskMemoryAvailable(size_t stack_bytes, uint32_t stack_caps,
+                                        size_t floor = kFirmwareInternalFloorBytes) {
     const size_t internal_bytes = sizeof(StaticTask_t) +
         ((stack_caps & MALLOC_CAP_SPIRAM) != 0 ? 0 : stack_bytes);
-    return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >=
-           kFirmwareInternalFloorBytes + internal_bytes;
+    return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= floor + internal_bytes;
 }
 
 /**

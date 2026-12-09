@@ -176,8 +176,12 @@ public:
         const size_t bytes = (size_t(rate) * kPipeMs / 1000 * sizeof(int16_t)) & ~size_t(3);
         rb_ = xRingbufferCreateWithCaps(bytes, RINGBUF_TYPE_BYTEBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         // ab_out 只寫 I2S（WriteLocalPlayback），不碰 flash／NVS，stack 可放 PSRAM
-        if (rb_ && FirmwareCreateTask(Feed, "ab_out", 6 * 1024, this, configMAX_PRIORITIES - 2, nullptr, tskNO_AFFINITY,
-                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) {
+        // floor 是給 internal stack 的任務留的；ab_out 的 stack 在 PSRAM，internal 只吃一個 TCB（約 400 B）。
+        // 串流開播時 internal 常貼著 floor（Wi-Fi RX pbuf），被擋就沒緩衝、翻頁斷音（2.0.130 實機），
+        // 所以 internal 還有 32 KB 以上就建。ponytail: 只放寬這一個常駐任務，其他任務照 floor
+        if (rb_ && FirmwareCreateTaskWithFloor(Feed, "ab_out", 6 * 1024, this, configMAX_PRIORITIES - 2, nullptr,
+                                               tskNO_AFFINITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                               32 * 1024) == pdPASS) {
             return;
         }
         if (rb_) vRingbufferDeleteWithCaps(rb_);

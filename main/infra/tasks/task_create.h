@@ -16,6 +16,11 @@ extern "C" {
 BaseType_t FirmwareCreateTask(TaskFunction_t entry, const char* name, uint32_t stack_bytes, void* argument,
                               UBaseType_t priority, TaskHandle_t* handle, BaseType_t core, uint32_t stack_caps);
 
+/** @brief 同 FirmwareCreateTask，但自訂內部 RAM 下限；只給 stack 在 PSRAM、internal 只吃 TCB 的常駐任務用。 */
+BaseType_t FirmwareCreateTaskWithFloor(TaskFunction_t entry, const char* name, uint32_t stack_bytes, void* argument,
+                                       UBaseType_t priority, TaskHandle_t* handle, BaseType_t core,
+                                       uint32_t stack_caps, uint32_t internal_floor);
+
 #ifdef __cplusplus
 }
 #endif
