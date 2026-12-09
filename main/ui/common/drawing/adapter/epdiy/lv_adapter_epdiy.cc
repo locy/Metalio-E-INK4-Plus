@@ -19,7 +19,6 @@
 #include <lvgl.h>
 #include <mmap_generate_resources.h>
 #include <sys/stat.h>
-#include <zlib.h>
 #include <font_awesome.h>
 #include "infra/tasks/task_create.h"
 #include "business/conversation/conversation_presentation.h"
@@ -458,30 +457,18 @@ static bool TryDecodeShutdownFromSd(RasterImage& out) {
 }
 
 static bool TryDecodeShutdownBuiltin(RasterImage& out) {
-    // 中英文默认图随应用固件更新，不依赖 resources 分区升级。
-    extern const uint8_t zh_start[] asm("_binary_bg_shutdown_zh_a2i1_z_start");
-    extern const uint8_t zh_end[] asm("_binary_bg_shutdown_zh_a2i1_z_end");
-    extern const uint8_t en_start[] asm("_binary_bg_shutdown_en_a2i1_z_start");
-    extern const uint8_t en_end[] asm("_binary_bg_shutdown_en_a2i1_z_end");
-    const bool is_zh = std::strcmp(LangCode, "zh-CN") == 0;
-    const uint8_t* start = is_zh ? zh_start : en_start;
-    const uint8_t* end = is_zh ? zh_end : en_end;
-    uint32_t raw_size = 0;
-    if (end - start > 4) {
-        std::memcpy(&raw_size, start, sizeof(raw_size));
+    // 2.0.129：中英文預設關機圖不再內嵌 app（省 app 空間），改讀 SD 系統資料夾；沒卡或讀失敗退回 resources 分割區那張
+    {
+        SdAccessPermit permit;
+        const bool is_zh = std::strcmp(LangCode, "zh-CN") == 0;
+        const char* path = is_zh ? SD_PATH_SHUTDOWN_DEFAULT_ZH : SD_PATH_SHUTDOWN_DEFAULT_EN;
+        if (DecodeImageFileToL8(path, DISPLAY_WIDTH, DISPLAY_HEIGHT, out) && !out.empty()) {
+            ESP_LOGI(TAG, "shutdown img: SD default %s %dx%d", LangCode, out.width, out.height);
+            return true;
+        }
+        out = RasterImage();
+        ESP_LOGW(TAG, "shutdown img: SD default %s unavailable", LangCode);
     }
-    std::unique_ptr<uint8_t, decltype(&heap_caps_free)> raw(nullptr, heap_caps_free);
-    if (raw_size && raw_size <= DISPLAY_WIDTH * DISPLAY_HEIGHT) {
-        raw.reset(static_cast<uint8_t*>(heap_caps_malloc(raw_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
-    }
-    uLongf decoded_size = raw_size;
-    if (raw && uncompress(raw.get(), &decoded_size, start + 4, end - start - 4) == Z_OK && decoded_size == raw_size &&
-        DecodeImageToL8(raw.get(), raw_size, 0, 0, out) && !out.empty()) {
-        ESP_LOGI(TAG, "shutdown img: embedded %s %dx%d", LangCode, out.width, out.height);
-        return true;
-    }
-    ESP_LOGW(TAG, "shutdown img: embedded %s decode fail", LangCode);
-    raw.reset();
     if (s_resources == nullptr) {
         ESP_LOGW(TAG, "shutdown img: built-in missing (no mmap)");
         return false;

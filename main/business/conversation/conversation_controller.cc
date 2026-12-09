@@ -8,6 +8,7 @@
 #include <freertos/idf_additions.h>
 #include <freertos/task.h>
 #include "infra/tasks/task_create.h"
+#include "infra/diagnostics/firmware_memory.h"
 #include "sysmgmt/power/power_lifecycle.h"
 #include "business/conversation/conversation_presentation.h"
 #include "business/conversation/conversation_controller.h"
@@ -23,6 +24,7 @@
 #include "business/mcp_tool/mcp_tools.h"
 #include "business/conversation/activation_polling.h"
 #include "business/yunxin_binding/yunxin_binding.h"
+#include "business/audiobook/audiobook_player.h"
 #include "sysmgmt/audio/audio_runtime.h"
 #include "sysmgmt/system_state.h"
 #include "sysmgmt/tasks/task_executor.h"
@@ -33,6 +35,7 @@ static constexpr const char* TAG = "Conversation";
 
 constexpr int kAssistantNetSliceMs = 200;
 constexpr int kAssistantNetBudgetMs = 30000;
+constexpr uint32_t kAudiobookYieldWaitMs = 2000;  // 停串流含 POST stop＋存位置，實測約 0.4 秒
 
 // 百问语音任务分片等待网络，离页或待机时结束。
 bool ConversationController::EnsureNetworkReady(const std::function<bool()>& still_needed) {
@@ -329,9 +332,24 @@ void ConversationController::StartSessionOnTask(bool enter_listening, uint32_t g
         }
         // 先申请音频 DMA，并保持外部时钟源供电，再启动网络协议。
         PowerNeedHold audio_start_power(PowerNeed::LocalMic);
+        if (!AudioRuntime::GetInstance().IsRunning()) {
+            // 書庫串流／有聲書播放中：先停播並等連線收掉，audio_input 等任務才建得起來（內部 RAM floor）
+            Audiobook::YieldAudio(kAudiobookYieldWaitMs);
+        }
         if (!AudioRuntime::GetInstance().Acquire(AudioClient::Assistant, still_needed)) {
+            if (still_needed()) {
+                // 不可靜默：內部 RAM 貼近 floor 建不了音訊任務時請使用者稍後再按，其餘歸音訊初始化失敗
+                FirmwareMemoryCheckpoint("assistant-audio-start-failed");
+                const bool low_ram = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) <
+                                     kFirmwareInternalFloorBytes + 16 * 1024;
+                UiShowSystemAlert(LangString_ERROR,
+                                  low_ram ? LangString_SETTINGS_FONT_NOT_ENOUGH_MEMORY_TRY_AGAIN_LATER
+                                          : LangString_AUDIO_INIT_FAILED,
+                                  "circle_xmark");
+            }
             return;
         }
+        FirmwareMemoryCheckpoint("assistant-audio-started");
         EnsureProtocolReady();
         if (!protocol_) {
             AudioRuntime::GetInstance().Release(AudioClient::Assistant);

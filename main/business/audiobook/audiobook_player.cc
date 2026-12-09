@@ -73,6 +73,8 @@ struct Shared {
     bool unload_done = false;
     std::optional<StreamReq> stream_open;  // 待開始的 server 串流
     bool stream_stop = false;              // 要求停止串流（reason=pause）
+    bool yield_req = false;                // 對話接手音訊前：停播並收掉串流連線（reason=preempt）
+    bool yield_done = false;
     Status status;
     audiobook::StreamMark mark;            // 串流最後已知位置（P3），SD 讀寫在 mu 外
 };
@@ -470,10 +472,12 @@ private:
         std::string unload;
         std::optional<StreamReq> stream_open;
         bool stream_stop = false;
+        bool yield = false;
         {
             std::lock_guard<std::mutex> lock(g.mu);
             stream_open.swap(g.stream_open);
             std::swap(stream_stop, g.stream_stop);
+            std::swap(yield, g.yield_req);
             std::swap(prepare_standby, g.standby_req);
             unload.swap(g.unload_path);
             next.swap(g.open);
@@ -499,6 +503,14 @@ private:
             g.unload_done = true;
         }
         if (stream_ && (stream_stop || stream_open || next)) EndStream(stream_stop ? "pause" : "switch");
+        if (yield) {
+            // 串流的 TCP 接收視窗佔著約 20 KB internal／DMA（Wi-Fi pbuf），要在 audio_input 建立前關掉 socket
+            if (stream_ || output_.Acquired()) Stop("音訊被系統佔用，已暫停");
+            if (stream_) EndStream("preempt");
+            Idle();
+            std::lock_guard<std::mutex> lock(g.mu);
+            g.yield_done = true;
+        }
         if (stream_open) {
             Idle();
             track_.Close();
@@ -1240,6 +1252,27 @@ void OpenStream(const std::string& url, const std::string& title, const std::str
     }
     EnsureTask();
     Wake();
+}
+
+bool YieldAudio(uint32_t timeout_ms) {
+    {
+        std::lock_guard<std::mutex> lock(g.mu);
+        if (!g_task || (!g.status.playing && !g.status.streaming && !g.stream_open)) return true;
+        g.stream_open.reset();
+        g.yield_req = true;
+        g.yield_done = false;
+    }
+    Wake();
+    const int64_t deadline = esp_timer_get_time() + int64_t(timeout_ms) * 1000;
+    while (esp_timer_get_time() < deadline) {
+        {
+            std::lock_guard<std::mutex> lock(g.mu);
+            if (g.yield_done) return true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    ESP_LOGW(TAG, "operation=yield_audio result=timeout ms=%u", static_cast<unsigned>(timeout_ms));
+    return false;
 }
 
 bool StopStream(uint32_t wait_ms, uint64_t& played_bytes) {

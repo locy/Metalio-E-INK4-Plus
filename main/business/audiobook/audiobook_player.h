@@ -74,6 +74,12 @@ void OpenStream(const std::string& url, const std::string& title, const std::str
  */
 bool PendingOffline(audiobook::StreamMark& mark);
 
+/**
+ * @brief 對話等系統音訊接手前呼叫：停播（串流回報 server reason=preempt，之後可續念），
+ * 等串流連線與解碼資源真的釋放再回來，最多等 timeout_ms；逾時回 false。阻塞，勿在 UI 執行緒呼叫
+ */
+bool YieldAudio(uint32_t timeout_ms);
+
 /** @brief 停止串流並回報 server（reason=pause），最多等 wait_ms 讓播放任務收尾；回傳最終已播位元組，沒在串流回 false */
 bool StopStream(uint32_t wait_ms, uint64_t& played_bytes);
 

@@ -22,15 +22,7 @@ target_sources(${COMPONENT_LIB} PRIVATE "${_home_icon_pixels}" "${CMAKE_CURRENT_
 
 target_add_binary_data(${COMPONENT_LIB} "${PROJECT_DIR}/main/assets/embedded/margin_calibration.png" BINARY)
 
-foreach(_shutdown_lang en zh)
-    set(_shutdown_source "${PROJECT_DIR}/main/assets/embedded/bg_shutdown_${_shutdown_lang}.a2i1")
-    set(_shutdown_packed "${CMAKE_CURRENT_BINARY_DIR}/bg_shutdown_${_shutdown_lang}.a2i1.z")
-    add_custom_command(OUTPUT "${_shutdown_packed}"
-        COMMAND ${PYTHON} "${PROJECT_DIR}/tools/assets/compress_binary.py" "${_shutdown_source}" "${_shutdown_packed}"
-        DEPENDS "${_shutdown_source}" "${PROJECT_DIR}/tools/assets/compress_binary.py"
-        VERBATIM)
-    target_add_binary_data(${COMPONENT_LIB} "${_shutdown_packed}" BINARY)
-endforeach()
+# 預設關機圖 bg_shutdown_{zh,en}.a2i1 不內嵌 app（2.0.129），由 SD 系統資料夾提供，見 README「SD 系統資源」。
 
 set(_quick_icon_dir "${PROJECT_DIR}/main/assets/embedded/quick_controls")
 set(_quick_icon_pixels "${CMAKE_CURRENT_BINARY_DIR}/quick_control_icons.cc")

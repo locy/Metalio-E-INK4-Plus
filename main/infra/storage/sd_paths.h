@@ -91,6 +91,8 @@ static inline size_t SdUtf8PrefixLength(const char* text, size_t max_bytes) {
 #define SD_PATH_SYSTEM SD_PATH_SETTINGS "/system"  // 系统持久数据
 #define SD_PATH_LOGS SD_PATH_SYSTEM "/logs"
 #define SD_PATH_RUNTIME_LOG SD_PATH_LOGS "/metalio_logs.txt"
+#define SD_PATH_SHUTDOWN_DEFAULT_ZH SD_PATH_SYSTEM "/bg_shutdown_zh.a2i1"  // 預設關機圖（中文），沒有就用 resources 分割區
+#define SD_PATH_SHUTDOWN_DEFAULT_EN SD_PATH_SYSTEM "/bg_shutdown_en.a2i1"  // 預設關機圖（英文）
 #define SD_PATH_COREDUMP SD_PATH_LOGS "/metalio_coredump.elf"
 
 #define SD_PATH_BOOKS SD_APP_ROOT "/books"                         // 电子书
