@@ -188,4 +188,24 @@ bool RequestStreamResume(const std::string& stream_url, std::string& url, std::s
     return ok;
 }
 
+bool RequestStreamPosition(const std::string& stream_url, uint64_t played_bytes, int& chapter_index, uint32_t& ratio) {
+    const std::string url = SidUrl(stream_url, "position");
+    if (url.empty()) return false;
+    char body[48];
+    const int n = std::snprintf(body, sizeof(body), "{\"played_bytes\":%llu}", static_cast<unsigned long long>(played_bytes));
+    std::string resp;
+    if (PostJson(url, std::string(body, n), kStopTimeoutMs, resp) != 200) return false;
+    cJSON* root = cJSON_ParseWithLength(resp.data(), resp.size());
+    const cJSON* data = cJSON_GetObjectItemCaseSensitive(root, "data");
+    const cJSON* index = cJSON_GetObjectItemCaseSensitive(data, "chapter_index");
+    const cJSON* r = cJSON_GetObjectItemCaseSensitive(data, "ratio");
+    const bool ok = cJSON_IsNumber(index) && cJSON_IsNumber(r);
+    if (ok) {
+        chapter_index = index->valueint;
+        ratio = static_cast<uint32_t>(std::clamp(r->valuedouble, 0.0, 1.0) * kRatioOne + 0.5);
+    }
+    cJSON_Delete(root);
+    return ok;
+}
+
 }  // namespace audiobook

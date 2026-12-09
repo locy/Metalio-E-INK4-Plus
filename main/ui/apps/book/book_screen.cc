@@ -8,6 +8,7 @@
 #include <freertos/task.h>
 #include <lvgl.h>
 #include <unistd.h>
+#include "ui/apps/book/reader/book_listen_follow.h"
 #include "sysmgmt/tasks/task_executor.h"
 #include "ui/apps/book/book_screen.h"
 #include "assets/lang_config.h"
@@ -243,6 +244,13 @@ lv_obj_t* BookScreen::Create() {
 
 lv_obj_t* BookScreen::CreateLatest() {
     return CreateBookHome(true);
+}
+
+lv_obj_t* BookScreen::CreateListen() {
+    const std::string path = ListenFollowBook();
+    lv_obj_t* scr = CreateBookHome(!path.empty(), path);
+    ListenFollowStart();
+    return scr;
 }
 
 bool BookScreen::LoadBootResume() {

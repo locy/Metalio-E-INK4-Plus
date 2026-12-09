@@ -46,4 +46,10 @@ bool PostStreamStop(const std::string& stream_url, uint64_t played_bytes, const 
 bool RequestStreamResume(const std::string& stream_url, std::string& url, std::string& title, std::string& chapter,
                          std::string& error, bool& offline);
 
+/**
+ * @brief 閱讀畫面跟讀：POST {sid}/position 問 server「已播 played_bytes 時正在念哪一章、章內字元比例」。
+ * 逾時 1.5 秒；在背景任務呼叫（會阻塞）。成功填 chapter_index（目錄序號，0 起）與 ratio（萬分比）
+ */
+bool RequestStreamPosition(const std::string& stream_url, uint64_t played_bytes, int& chapter_index, uint32_t& ratio);
+
 }  // namespace audiobook

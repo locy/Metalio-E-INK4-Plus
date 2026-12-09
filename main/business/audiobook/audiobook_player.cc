@@ -815,6 +815,7 @@ private:
             s.track_count = 1;
             s.pos_ms = st->pos_ms;
             s.played_bytes = st->played;
+            s.stream_url = st->req.url;
         }
         s.error = error_;
         std::lock_guard<std::mutex> lock(g.mu);

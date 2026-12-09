@@ -42,6 +42,7 @@ struct Status {
     bool stream = false;        // 正在（或剛才）播 server 串流；書名在 title、章名在 track_name
     bool streaming = false;     // 串流連線仍在（停止後為 false）
     uint64_t played_bytes = 0;  // 串流已送進 DAC 的 MP3 位元組
+    std::string stream_url;     // 目前（或剛才）串流的 URL；閱讀畫面跟讀用它問 server 念到哪
 };
 
 /** @brief 選書並開始播放；同一本書只會恢復播放。從 sidecar 讀進度續播 */

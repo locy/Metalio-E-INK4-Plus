@@ -7,6 +7,8 @@
 #include "ui/apps/app_store/app_store_screen.h"
 #include "ui/apps/assistant/assistant_screen.h"
 #include "ui/apps/audiobook/audiobook_screen.h"
+#include "ui/apps/book/book_screen.h"
+#include "ui/apps/book/reader/book_listen_follow.h"
 #include "ui/apps/cloud/cloud_screen.h"
 #include "ui/apps/settings/settings_screen.h"
 #include "ui/application_ui.h"
@@ -99,6 +101,17 @@ bool UiOpenApp(UiAppId id) {
     }
     ScreenNavigateTo(entry->create);
     return true;
+}
+
+void UiSetListenReaderBook(const std::string& path) {
+    ListenFollowSetBook(path);
+}
+
+void UiOpenListenReader() {
+    if (UiInputNavigationBlocked()) {
+        return;
+    }
+    ScreenNavigateTo(BookScreen::CreateListen);
 }
 
 void UiOpenHome() {

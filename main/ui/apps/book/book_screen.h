@@ -27,6 +27,9 @@ public:
     /** @brief 直接续读最近书籍，无有效记录时返回阅读首页 */
     static lv_obj_t* CreateLatest();
 
+    /** @brief 書庫串流跟讀：開 ListenFollowBook() 那本書的閱讀畫面並啟動跟讀；沒有或開不了時回閱讀首頁 */
+    static lv_obj_t* CreateListen();
+
     /** @brief 在内部 RAM 栈的启动线程读取并消费关机续读记录 */
     static bool LoadBootResume();
 

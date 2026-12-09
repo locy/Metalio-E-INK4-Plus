@@ -1,4 +1,6 @@
 #pragma once
+
+#include <string>
 #include <cstdint>
 
 enum class UiAppId : uint8_t {
@@ -26,6 +28,12 @@ UiAppInfo UiGetAppInfo(UiAppId id);
  * @return 请求已接受（含等待唤醒）返回true；未知应用或独占界面阻止导航时返回false。
  */
 bool UiOpenApp(UiAppId id);
+
+/** @brief 書庫串流跟讀：設定要開閱讀畫面並跟讀的書（完整路徑），空字串＝停止跟讀。任何執行緒可呼叫 */
+void UiSetListenReaderBook(const std::string& path);
+
+/** @brief 在界面上下文開跟讀那本書的閱讀畫面（UiSetListenReaderBook 設定的書） */
+void UiOpenListenReader();
 
 /** @brief 在界面上下文請求回首頁（同首頁鍵語意，快捷面板開著時先收起面板）。 */
 void UiOpenHome();

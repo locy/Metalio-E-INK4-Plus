@@ -1,4 +1,5 @@
 #include <atomic>
+#include <string>
 #include <new>
 #include <esp_log.h>
 #include <esp_timer.h>
@@ -55,7 +56,8 @@ static constexpr EventBits_t kConversation = 2;
 // MCP 呼叫必在百問對話中；離開百問頁會 StopSession，立刻切頁會把這輪回覆切斷。
 // ponytail: 每 500ms 看裝置狀態，等回覆念完（見過 speaking 再離開）才切；最多等 20 秒，
 // 沒有排隊系統，新請求覆蓋舊請求。
-static constexpr int kMcpUiHome = 0;               // 首頁；其餘值為 UiAppId
+static constexpr int kMcpUiHome = 0;               // 首頁；其餘正值為 UiAppId
+static constexpr int kMcpUiReader = -2;            // 書庫串流跟讀：開 ListenFollowBook() 的閱讀畫面
 static std::atomic<int> s_mcp_ui_target{-1};       // -1 表示無待切畫面
 static std::atomic<int> s_mcp_ui_ticks{0};
 static std::atomic<bool> s_mcp_ui_spoke{false};
@@ -66,6 +68,8 @@ static void McpUiOpenNow(void*) {
     const int target = s_mcp_ui_target.exchange(-1);
     if (target == kMcpUiHome) {
         UiOpenHome();
+    } else if (target == kMcpUiReader) {
+        UiOpenListenReader();
     } else if (target > 0 && !UiOpenApp(static_cast<UiAppId>(target))) {
         ESP_LOGW(TAG, "operation=mcp_open_ui result=blocked target=%d", target);
     }
@@ -113,9 +117,12 @@ static bool McpRequestOpenUi(const std::string& target) {
     return StartMcpUiOpen(id, true);
 }
 
-// 書庫串流（契約 v2）：百問頁開著時對話一直佔著音訊，串流開不了；裝置回到待命就離開百問頁回首頁。
-static void McpReleaseVoiceForStream() {
-    if (ConversationPresentation::IsActive() && !StartMcpUiOpen(kMcpUiHome, false)) {
+// 書庫串流（契約 v2）：百問頁開著時對話一直佔著音訊，串流開不了；裝置回到待命就離開百問頁。
+// reader_path 空：回首頁（背景播放）；非空：開這本書的閱讀畫面並跟讀翻頁。
+static void McpReleaseVoiceForStream(const std::string& reader_path) {
+    UiSetListenReaderBook(reader_path);  // 也是 UiOpenListenReader 要開的書
+    const int target = reader_path.empty() ? kMcpUiHome : kMcpUiReader;
+    if (ConversationPresentation::IsActive() && !StartMcpUiOpen(target, false)) {
         ESP_LOGW(TAG, "operation=stream_release_voice result=timer_failed");
     }
 }

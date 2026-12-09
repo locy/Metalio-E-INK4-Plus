@@ -1,6 +1,7 @@
 #include <atomic>
 #include <esp_timer.h>
 #include "ui/apps/book/reader/book_auto_turn.h"
+#include "ui/apps/book/reader/book_listen_follow.h"
 #include "sysmgmt/power/policy/power_policy.h"
 #include "ui/common/drawing/adapter/lv_adapter_display.h"
 #include "ui/apps/book/book_nav.h"
@@ -97,6 +98,7 @@ void ReaderAutoTurnPageMoved() {
 }
 
 void ReaderAutoTurnManualInput() {
+    ListenFollowManualInput();  // 所有手動翻頁入口都經過這裡
     if (!s_auto_turn_enabled.load()) {
         return;
     }

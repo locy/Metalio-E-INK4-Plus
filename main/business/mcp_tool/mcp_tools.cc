@@ -1040,12 +1040,14 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                    });
 
     // server 書庫朗讀串流（契約 v2）。server 看工具清單有 self.book.stream 才走串流；描述未進語系表（給 server 用）
-    // server 等這輪回覆念完才呼叫；百問頁開著會一直佔音訊，所以收到後裝置一回待命就離開百問頁（release_voice）
+    // server 等這輪回覆念完才呼叫；百問頁開著會一直佔音訊，所以收到後裝置一回待命就離開百問頁（release_voice）：
+    // show=false 回首頁（背景播放），show=true 開閱讀畫面跟讀
     server.AddTool("self.book.stream",
                    "Play a server library reading stream (MP3 over HTTP) in the background; stops any current stream "
                    "first. Returns immediately; connecting is asynchronous.\n播放 server 書庫朗讀串流（背景播放）。",
                    PropertyList({Property("url", kPropertyTypeString), Property("title", kPropertyTypeString, std::string("")),
-                                 Property("chapter", kPropertyTypeString, std::string(""))}),
+                                 Property("chapter", kPropertyTypeString, std::string("")),
+                                 Property("show", kPropertyTypeBoolean, false)}),
                    [release = actions.release_voice](const PropertyList& properties) -> ReturnValue {
                        const std::string url = properties["url"].value<std::string>();
                        cJSON* json = NewJsonObject();
@@ -1056,10 +1058,17 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                        }
                        Audiobook::OpenStream(url, properties["title"].value<std::string>(),
                                              properties["chapter"].value<std::string>());
+                       // show=true：server 已用 open_book 選好裝置上的同一本書，開它的閱讀畫面邊看邊聽（跟讀翻頁）
+                       std::string reader_path;
+                       if (properties["show"].value<bool>()) {
+                           std::lock_guard<std::mutex> lock(s_voice.mu);
+                           reader_path = VoiceSelectedPathLocked();
+                       }
                        if (release) {
-                           release();
+                           release(reader_path);
                        }
                        cJSON_AddBoolToObject(json, "ok", true);
+                       cJSON_AddBoolToObject(json, "show", !reader_path.empty());
                        return json;
                    });
 
