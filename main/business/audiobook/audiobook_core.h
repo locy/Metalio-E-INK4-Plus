@@ -64,6 +64,43 @@ bool ParseProgress(const std::string& text, Progress& out);
 /** @brief 依檔名還原章節索引；檔名找不到時沿用 track（超出範圍回 0 並清除毫秒） */
 void ResolveProgress(const std::vector<std::string>& tracks, Progress& p);
 
+/** @brief 書庫串流最後已知位置（P3 離線退回）：存在書庫根目錄的隱藏檔，每次串流 stop 或離線播放存檔時更新 */
+struct StreamMark {
+    std::string title;      // server 書名（繁體）
+    std::string chapter;    // 章名
+    std::string sentence;   // 句子前 24 字；估算或離線播放時為空
+    int number = 0;         // 章號（第 N 章），0＝不明
+    uint32_t ratio = 0;     // 章內字元比例，萬分比
+    bool pending = false;   // 離線播放得到的位置，尚未讓 server 取回
+};
+
+inline constexpr uint32_t kRatioOne = 10000;
+
+/** @brief 文字格式：v=1 與各欄位一行；換行字元改成空白 */
+std::string FormatStreamMark(const StreamMark& m);
+bool ParseStreamMark(const std::string& text, StreamMark& out);
+
+/** @brief make audiobook 檔名「第012章 章名.m4a」→ 12；不是這種檔名回 0 */
+int ChapterNumberOfFile(const std::string& name);
+
+/** @brief 找章號為 number 的章節檔索引，找不到回 -1 */
+int FindChapterTrack(const std::vector<std::string>& tracks, int number);
+
+/**
+ * @brief server 書名與 SD 資料夾名是否同一本：去掉空白、FAT 保留字元與書名號後比較；
+ * SD 名被 make audiobook 截成 40 字，所以 SD 名是 server 名的前綴（至少 4 字）也算
+ */
+bool SameBookTitle(const std::string& server_title, const std::string& sd_title);
+
+/** @brief 萬分比 → 章節檔內毫秒；往回退 rewind_ms 讓使用者聽到斷點前一點 */
+uint64_t RatioToMs(uint32_t ratio, uint64_t dur_ms, uint64_t rewind_ms);
+
+/**
+ * @brief stop 送不出去時估算章內比例：起點比例＋已播秒數×每秒字數÷全章字數（48 kbps＝6000 B/s）
+ * @param chars 全章非空白字數，0 表示不明（回 start）
+ */
+uint32_t EstimateRatio(uint32_t start, uint32_t chars, uint64_t played_bytes);
+
 /**
  * @brief 關螢幕模式的下一個狀態
  * @param active 目前是否在關螢幕模式

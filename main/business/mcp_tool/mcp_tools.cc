@@ -1085,6 +1085,14 @@ void InitializeDeviceMcpTools(Board& board, const McpToolActions& actions,
                        cJSON_AddStringToObject(json, "title", st.stream ? st.title.c_str() : "");
                        cJSON_AddStringToObject(json, "chapter", st.stream ? st.track_name.c_str() : "");
                        cJSON_AddNumberToObject(json, "played_bytes", static_cast<double>(st.stream ? st.played_bytes : 0));
+                       // P3：server 連不上時改播過 SD 有聲書，播到哪裡由 server 在「繼續念」前取回（ratio 0～1）
+                       audiobook::StreamMark mark;
+                       if (Audiobook::PendingOffline(mark)) {
+                           cJSON* off = cJSON_AddObjectToObject(json, "offline");
+                           cJSON_AddStringToObject(off, "title", mark.title.c_str());
+                           cJSON_AddNumberToObject(off, "number", mark.number);
+                           cJSON_AddNumberToObject(off, "ratio", double(mark.ratio) / audiobook::kRatioOne);
+                       }
                        return json;
                    });
 

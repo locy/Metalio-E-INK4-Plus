@@ -77,6 +77,8 @@ static void NotifyNetworkChanged() {
 }
 
 static void PowerOffTask(void*) {
+    // 書庫串流播放中：先送 stop 存進度（stop 逾時 1.5 秒，送不出去不擋關機）
+    Audiobook::PrepareStandby(2000);
     TtfConvertCancel();
     const int64_t font_deadline = esp_timer_get_time() + 30000000;
     while ((TtfConvertBusy() || AppCameraPreviewBusy() || AppNetworkBusy()) && esp_timer_get_time() < font_deadline) {
@@ -142,6 +144,8 @@ static std::atomic<bool> s_system_standby{false};
 
 static void BatteryShutdownTask(void* arg) {
     const bool low_voltage = arg != nullptr;
+    // BATFET 一關就斷電：先讓有聲書／書庫串流停播並存進度
+    Audiobook::PrepareStandby(2000);
     auto* display = LVAdapterDisplay::Instance();
     const bool shown = display != nullptr && display->ShowLowBatteryShutdownNotice(low_voltage);
     if (!shown) {

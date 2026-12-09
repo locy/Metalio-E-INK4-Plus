@@ -49,6 +49,8 @@ constexpr uint64_t kChapterRewindMs = 3000;              // 章節開頭幾秒�
 constexpr int kMaxDecodeErrors = 50;                     // 連續解碼失敗上限，超過視為檔案損毀
 constexpr int kSaveAttempts = 3;
 constexpr int64_t kStreamAcquireWaitUs = 60LL * 1000 * 1000;  // 串流等對話歸還音訊的上限
+constexpr const char* kMarkPath = SD_APP_ROOT "/audiobooks/.stream.progress";  // 串流最後已知位置（隱藏檔，掃描會略過）
+constexpr uint64_t kOfflineRewindMs = 2000;  // 離線改播 SD 檔時往回退一點，比例換算有誤差
 
 struct StreamReq {
     std::string url, title, chapter;
@@ -69,6 +71,7 @@ struct Shared {
     std::optional<StreamReq> stream_open;  // 待開始的 server 串流
     bool stream_stop = false;              // 要求停止串流（reason=pause）
     Status status;
+    audiobook::StreamMark mark;            // 串流最後已知位置（P3），SD 讀寫在 mu 外
 };
 
 Shared g;
@@ -113,6 +116,32 @@ bool SaveProgress(const std::string& book_path, const Progress& p) {
     }
     ESP_LOGE(TAG, "operation=save_progress result=failed");
     return false;
+}
+
+std::once_flag g_mark_once;
+
+// 開機後第一次用到才從 SD 讀串流位置；播放任務與 MCP 狀態查詢都可能先到
+void LoadMarkOnce() {
+    std::call_once(g_mark_once, [] {
+        std::string text;
+        audiobook::StreamMark m;
+        if (ReadText(kMarkPath, text, 2048) && audiobook::ParseStreamMark(text, m)) {
+            std::lock_guard<std::mutex> lock(g.mu);
+            g.mark = std::move(m);
+        }
+    });
+}
+
+void SaveMark(const audiobook::StreamMark& m) {
+    LoadMarkOnce();  // 先讀過，之後的懶載入才不會蓋掉這次寫的
+    {
+        std::lock_guard<std::mutex> lock(g.mu);
+        g.mark = m;
+    }
+    const std::string text = audiobook::FormatStreamMark(m);
+    const bool ok = WriteFileAtomic(kMarkPath, reinterpret_cast<const uint8_t*>(text.data()), text.size());
+    ESP_LOGI(TAG, "operation=save_mark result=%s chapter=%d ratio=%u pending=%d", ok ? "ok" : "failed", m.number,
+             static_cast<unsigned>(m.ratio), m.pending ? 1 : 0);
 }
 
 Progress LoadProgress(const BookEntry& book) {
@@ -345,6 +374,7 @@ private:
                 Idle();
                 track_.Close();
                 book_.reset();
+                offline_title_.clear();
                 playing_ = false;
                 error_.clear();
                 std::lock_guard<std::mutex> lock(g.mu);
@@ -359,8 +389,10 @@ private:
             Idle();
             track_.Close();
             book_.reset();  // 串流期間不保留本地書；要聽回去從書庫再開
+            offline_title_.clear();
             error_.clear();
             last_.reset();
+            ClearPendingMark();  // server 開新串流前已取回離線位置（或不需要），不能再被拿去覆蓋進度
             stream_ = std::make_unique<Stream>();
             stream_->req = std::move(*stream_open);
             Publish();
@@ -438,6 +470,7 @@ private:
     void Load(BookEntry book) {
         if (book_ && book_->path == book.path) return;  // 同一本：只恢復播放
         last_.reset();
+        offline_title_.clear();
         Idle();
         track_.Close();
         book_ = std::move(book);
@@ -488,6 +521,9 @@ private:
                 EndStream("error");
                 return;
             }
+            s.number = s.src->number();
+            s.start_ratio = s.src->start_ratio();
+            s.chars = s.src->chars();
         }
         const int n = s.src->Next(raw_);
         if (n == audiobook::Mp3Stream::kWait) return;  // 讀取每次最多卡 1 秒，不會空轉
@@ -523,8 +559,13 @@ private:
     // 失敗時停在暫停並顯示原因；成功就當新串流開始（先念章名、從被打斷那句接）
     void ResumeStream() {
         std::string url, title, chapter, error;
-        if (!audiobook::RequestStreamResume(last_->req.url, url, title, chapter, error)) {
-            Stop(error.c_str());
+        bool offline = false;
+        if (!audiobook::RequestStreamResume(last_->req.url, url, title, chapter, error, offline)) {
+            if (offline) {
+                OfflineFallback();
+            } else {
+                Stop(error.c_str());
+            }
             return;
         }
         last_.reset();
@@ -533,13 +574,78 @@ private:
         Publish();
     }
 
-    // 收掉串流：歸還音訊、先發布最終位元組（StopStream 在等），關掉 GET 後才 POST stop
+    // 收掉串流：歸還音訊、先發布最終位元組（StopStream 在等），關掉 GET 後才 POST stop；
+    // 再把最後已知位置存到 SD（P3 離線退回用）：server 有回就用它的句子位置，送不出去就用位元組估算
     void EndStream(const char* reason) {
         output_.Release();
         last_ = std::move(stream_);
         last_->src.reset();
         Publish();
-        audiobook::PostStreamStop(last_->req.url, last_->played, reason);
+        audiobook::StreamMark m;
+        m.title = last_->req.title;
+        m.chapter = last_->req.chapter;
+        m.number = last_->number;
+        if (!audiobook::PostStreamStop(last_->req.url, last_->played, reason, m)) {
+            if (last_->number <= 0) return;  // 連 GET 都沒成功（或舊版 server），沒有可存的位置
+            m.ratio = std::strcmp(reason, "end") == 0
+                          ? audiobook::kRatioOne
+                          : audiobook::EstimateRatio(last_->start_ratio, last_->chars, last_->played);
+        }
+        SaveMark(m);
+    }
+
+    void ClearPendingMark() {
+        LoadMarkOnce();
+        audiobook::StreamMark m;
+        {
+            std::lock_guard<std::mutex> lock(g.mu);
+            if (!g.mark.pending) return;
+            m = g.mark;
+        }
+        m.pending = false;
+        SaveMark(m);
+    }
+
+    // P3：server 連不上時改播 SD 上 make audiobook 產生的同一本書（資料夾書、檔名「第NNN章 …」），定位到最後已知位置
+    void OfflineFallback() {
+        LoadMarkOnce();
+        audiobook::StreamMark m;
+        {
+            std::lock_guard<std::mutex> lock(g.mu);
+            m = g.mark;
+        }
+        if (!audiobook::SameBookTitle(m.title, last_->req.title)) {  // 位置檔不是這本（例如存檔失敗）：用串流起點
+            m = {};
+            m.title = last_->req.title;
+            m.number = last_->number;
+            m.ratio = last_->start_ratio;
+        }
+        std::string scan_error;
+        auto books = Audiobook::ScanLibrary(scan_error);
+        const auto it = std::find_if(books.begin(), books.end(), [&m](const BookEntry& b) {
+            return b.folder && audiobook::SameBookTitle(m.title, b.title);
+        });
+        int track = it == books.end() ? -1 : audiobook::FindChapterTrack(it->tracks, m.number);
+        ESP_LOGI(TAG, "operation=offline_fallback book=%d chapter=%d track=%d ratio=%u", it != books.end() ? 1 : 0,
+                 m.number, track, static_cast<unsigned>(m.ratio));
+        if (it == books.end() || m.number <= 0) {
+            Stop("離線，找不到這本書的有聲書檔");
+            return;
+        }
+        if (track < 0) {
+            Stop(("離線，SD 上沒有第" + std::to_string(m.number) + "章的有聲書檔").c_str());
+            return;
+        }
+        uint32_t ratio = m.ratio;
+        if (ratio >= audiobook::kRatioOne && size_t(track) + 1 < it->tracks.size()) {  // 上一章已念完：從下一章開頭
+            ++track;
+            ratio = 0;
+        }
+        Load(std::move(*it));  // 也會清掉 last_：之後播放頁就是這本 SD 書，回到線上也不自動切回串流
+        Jump(static_cast<uint32_t>(track), 0);
+        if (!track_.IsOpen()) return;  // 開檔失敗，原因已在狀態
+        if (dur_ms_) Jump(static_cast<uint32_t>(track), audiobook::RatioToMs(ratio, dur_ms_, kOfflineRewindMs));
+        offline_title_ = m.title;
     }
 
     bool OpenTrack() {
@@ -655,7 +761,19 @@ private:
 
     void Save() {
         last_save_ = esp_timer_get_time();
-        if (book_) SaveProgress(book_->path, progress_);
+        if (!book_) return;
+        SaveProgress(book_->path, progress_);
+        if (offline_title_.empty()) return;
+        // 離線退回播放中：位置換算回「章號＋章內比例」，等 server 下次「繼續念」前用 self.book.status 取回
+        audiobook::StreamMark m;
+        m.title = offline_title_;
+        m.chapter = book_->tracks[progress_.track];
+        m.number = audiobook::ChapterNumberOfFile(m.chapter);
+        m.ratio = dur_ms_ ? static_cast<uint32_t>(std::min<uint64_t>(audiobook::kRatioOne,
+                                                                     progress_.ms * audiobook::kRatioOne / dur_ms_))
+                          : 0;
+        m.pending = true;
+        if (m.number > 0) SaveMark(m);
     }
 
     void Stop(const char* error) {
@@ -712,6 +830,9 @@ private:
         uint64_t played = 0;  // 已寫進 DAC 的 MP3 位元組
         uint64_t pos_ms = 0;
         int64_t since_us = esp_timer_get_time();
+        int number = 0;            // 以下為 server 回應標頭（P3）：章號、起點比例（萬分比）、全章字數
+        uint32_t start_ratio = 0;
+        uint32_t chars = 0;
     };
 
     std::unique_ptr<Stream> stream_;  // 播放中的串流
@@ -725,6 +846,7 @@ private:
     std::vector<audiobook::Chapter> chapters_;  // 目前章節檔的章節
     uint64_t dur_ms_ = 0;                       // 目前章節檔長度
     std::string error_;
+    std::string offline_title_;  // 非空＝正在播離線退回的 SD 書，值為 server 書名
     bool playing_ = false;
     int64_t last_save_ = 0;
     int64_t last_publish_ = 0;
@@ -958,6 +1080,14 @@ bool PrepareStandby(uint32_t timeout_ms) {
 Status GetStatus() {
     std::lock_guard<std::mutex> lock(g.mu);
     return g.status;
+}
+
+bool PendingOffline(audiobook::StreamMark& mark) {
+    LoadMarkOnce();
+    std::lock_guard<std::mutex> lock(g.mu);
+    if (!g.mark.pending) return false;
+    mark = g.mark;
+    return true;
 }
 
 void OpenStream(const std::string& url, const std::string& title, const std::string& chapter) {

@@ -112,6 +112,109 @@ void ResolveProgress(const std::vector<std::string>& tracks, Progress& p) {
     p.file = tracks.empty() ? std::string() : tracks[p.track];
 }
 
+std::string FormatStreamMark(const StreamMark& m) {
+    auto clean = [](std::string v) {
+        std::replace(v.begin(), v.end(), '\n', ' ');
+        std::replace(v.begin(), v.end(), '\r', ' ');
+        return v;
+    };
+    return "v=1\ntitle=" + clean(m.title) + "\nchapter=" + clean(m.chapter) + "\nnumber=" + std::to_string(m.number) +
+           "\nratio=" + std::to_string(m.ratio) + "\npending=" + (m.pending ? "1" : "0") + "\nsentence=" +
+           clean(m.sentence) + "\n";
+}
+
+bool ParseStreamMark(const std::string& text, StreamMark& out) {
+    StreamMark m;
+    bool version = false;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = text.substr(pos, end - pos);
+        pos = end + 1;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+        if (key == "v") version = value == "1";
+        else if (key == "title") m.title = value;
+        else if (key == "chapter") m.chapter = value;
+        else if (key == "sentence") m.sentence = value;
+        else if (key == "number") m.number = std::atoi(value.c_str());
+        else if (key == "ratio") m.ratio = std::min<uint32_t>(kRatioOne, static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10)));
+        else if (key == "pending") m.pending = value == "1";
+    }
+    if (!version || m.title.empty()) return false;
+    out = std::move(m);
+    return true;
+}
+
+int ChapterNumberOfFile(const std::string& name) {
+    static const char kPrefix[] = "\xE7\xAC\xAC";  // 「第」
+    static const char kSuffix[] = "\xE7\xAB\xA0";  // 「章」
+    if (name.compare(0, 3, kPrefix) != 0) return 0;
+    size_t i = 3;
+    int n = 0;
+    while (i < name.size() && IsDigit(name[i]) && n < 100000) n = n * 10 + (name[i++] - '0');
+    return i > 3 && name.compare(i, 3, kSuffix) == 0 ? n : 0;
+}
+
+int FindChapterTrack(const std::vector<std::string>& tracks, int number) {
+    if (number <= 0) return -1;
+    for (size_t i = 0; i < tracks.size(); ++i) {
+        if (ChapterNumberOfFile(tracks[i]) == number) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+namespace {
+
+// 去掉 ASCII 空白／標點、全形空白與常見書名號（UTF-8 三位元組），留下可比較的字
+std::string TitleKey(const std::string& s) {
+    static const char* kDrop[] = {"\xE3\x80\x80", "\xE3\x80\x8A", "\xE3\x80\x8B", "\xE3\x80\x8C",
+                                  "\xE3\x80\x8D", "\xE3\x80\x8E", "\xE3\x80\x8F"};  // 　《》「」『』
+    std::string out;
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c < 0x80) {
+            if (std::isalnum(c)) out += static_cast<char>(std::tolower(c));
+            ++i;
+            continue;
+        }
+        bool dropped = false;
+        for (const char* d : kDrop) {
+            if (s.compare(i, 3, d) == 0) {
+                i += 3;
+                dropped = true;
+                break;
+            }
+        }
+        if (!dropped) out += s[i++];
+    }
+    return out;
+}
+
+}  // namespace
+
+bool SameBookTitle(const std::string& server_title, const std::string& sd_title) {
+    const std::string a = TitleKey(server_title), b = TitleKey(sd_title);
+    if (a.empty() || b.empty()) return false;
+    return a == b || (b.size() >= 12 && a.compare(0, b.size(), b) == 0);
+}
+
+uint64_t RatioToMs(uint32_t ratio, uint64_t dur_ms, uint64_t rewind_ms) {
+    const uint64_t at = dur_ms * std::min(ratio, kRatioOne) / kRatioOne;
+    return at > rewind_ms ? at - rewind_ms : 0;
+}
+
+uint32_t EstimateRatio(uint32_t start, uint32_t chars, uint64_t played_bytes) {
+    // ponytail: 線性估算，EdgeTTS 中文預設語速約每秒 4.5 字（含句間靜音）；語速設定改了要調這個值
+    constexpr uint64_t kCharsPerSec10 = 45;
+    constexpr uint64_t kBytesPerSec = 6000;
+    if (chars == 0) return start;
+    const uint64_t said = played_bytes * kCharsPerSec10 / (kBytesPerSec * 10);
+    return static_cast<uint32_t>(std::min<uint64_t>(kRatioOne, start + said * kRatioOne / chars));
+}
+
 void Resampler::Configure(uint32_t in_rate, uint8_t channels, uint32_t out_rate) {
     in_ = in_rate ? in_rate : 1;
     out_ = out_rate ? out_rate : 1;

@@ -67,6 +67,12 @@ Status GetStatus();
 /** @brief 播 server 書庫串流（L2）：卸下目前的書；已在播別的串流就先停（reason=switch）。非阻塞 */
 void OpenStream(const std::string& url, const std::string& title, const std::string& chapter);
 
+/**
+ * @brief 離線退回播放（P3）後還沒讓 server 取回的位置；server 在「繼續念」前經 self.book.status 讀走。
+ * 第一次呼叫會讀 SD，請勿在 UI 執行緒呼叫
+ */
+bool PendingOffline(audiobook::StreamMark& mark);
+
 /** @brief 停止串流並回報 server（reason=pause），最多等 wait_ms 讓播放任務收尾；回傳最終已播位元組，沒在串流回 false */
 bool StopStream(uint32_t wait_ms, uint64_t& played_bytes);
 

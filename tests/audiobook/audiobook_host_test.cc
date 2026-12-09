@@ -198,6 +198,33 @@ int main(int argc, char** argv) {
     q = {"不見了.m4a", 1, 50};
     ResolveProgress(tracks, q);
     assert(q.track == 1 && q.ms == 0 && q.file == "第02章.m4a");
+
+    // P3 串流位置：存讀往返、換行清掉；make audiobook 檔名章號；書名比對；比例換算毫秒；離線估算
+    {
+        StreamMark m{"全金屬風暴", "第三章 出發", "他推開門\n走了出去", 3, 4321, true};
+        StreamMark n;
+        assert(ParseStreamMark(FormatStreamMark(m), n) && n.title == m.title && n.chapter == m.chapter);
+        assert(n.sentence == "他推開門 走了出去" && n.number == 3 && n.ratio == 4321 && n.pending);
+        assert(!ParseStreamMark("title=x\n", n) && !ParseStreamMark("v=1\nnumber=2\n", n));
+        assert(ParseStreamMark("v=1\ntitle=x\nratio=99999\n", n) && n.ratio == kRatioOne && !n.pending);
+
+        assert(ChapterNumberOfFile("第012章 出發.m4a") == 12 && ChapterNumberOfFile("第7章.mp3") == 7);
+        assert(ChapterNumberOfFile("第一章.m4a") == 0 && ChapterNumberOfFile("01.mp3") == 0 && ChapterNumberOfFile("第章.m4a") == 0);
+        const std::vector<std::string> ch = {"第001章 序.m4a", "第002章 甲.m4a", "第010章 乙.m4a"};
+        assert(FindChapterTrack(ch, 10) == 2 && FindChapterTrack(ch, 1) == 0 && FindChapterTrack(ch, 3) == -1);
+        assert(FindChapterTrack(ch, 0) == -1);
+
+        assert(SameBookTitle("《全金屬風暴》", "全金屬風暴") && SameBookTitle("Full Metal", "fullmetal"));
+        assert(!SameBookTitle("全金屬風暴", "全金屬狂潮") && !SameBookTitle("", ""));
+        // SD 名被截短：前綴至少 4 字才算
+        assert(SameBookTitle("一二三四五六七八九十", "一二三四五") && !SameBookTitle("一二三四五", "一二三"));
+
+        assert(RatioToMs(5000, 600000, 2000) == 298000 && RatioToMs(0, 600000, 2000) == 0);
+        assert(RatioToMs(kRatioOne * 2, 1000, 0) == 1000);
+        // 6000 B/s × 60 秒 × 4.5 字/秒 = 270 字；全章 2700 字 → +1000（萬分比）
+        assert(EstimateRatio(2000, 2700, 6000 * 60) == 3000);
+        assert(EstimateRatio(2000, 0, 6000 * 60) == 2000 && EstimateRatio(9000, 100, 6000 * 600) == kRatioOne);
+    }
     q = {"", 9, 50};
     ResolveProgress(tracks, q);
     assert(q.track == 0 && q.ms == 0);
