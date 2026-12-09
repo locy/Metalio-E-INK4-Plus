@@ -311,7 +311,17 @@ void McpServer::DoToolCall(int id, const std::string& tool_name, const cJSON* to
     // 工具调用在语音工作任务中串行执行。
     if (!callbacks_.schedule || !callbacks_.schedule([this, id, tool_iter, arguments = std::move(arguments)]() {
             try {
-                ReplyResult(id, (*tool_iter)->Call(arguments));
+                const std::string result = (*tool_iter)->Call(arguments);
+                // WebSocket 單一訊框上限 65535 bytes（4G MQTT 約 64 KB），超過會送不出去、server 只能等逾時。
+                // ponytail: 預留 512 bytes 給 session_id／JSON-RPC 外框；需要回更大的資料時改為分頁。
+                constexpr size_t kMaxResultBytes = 65535 - 512;
+                if (result.size() > kMaxResultBytes) {
+                    ESP_LOGE(TAG, "tool call failed id=%d stage=reply_too_large tool=%s bytes=%u", id,
+                             (*tool_iter)->name().c_str(), static_cast<unsigned>(result.size()));
+                    ReplyError(id, "回覆過大（" + std::to_string(result.size()) + " bytes），請縮小範圍");
+                    return;
+                }
+                ReplyResult(id, result);
             } catch (const std::exception&) {
                 ESP_LOGE(TAG, "tool call failed id=%d stage=execute", id);
                 ReplyError(id, LangLiteral_MCP_ERROR_TOOL_EXECUTION_FAILED_PLEASE_RETRY);

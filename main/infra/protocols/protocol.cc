@@ -132,7 +132,9 @@ void Protocol::SendStopListening() {
 
 void Protocol::SendMcpMessage(const std::string& payload) {
     std::string message = "{\"session_id\":\"" + session_id_ + "\",\"type\":\"mcp\",\"payload\":" + payload + "}";
-    SendText(message);
+    if (!SendText(message)) {
+        ESP_LOGE(TAG, "mcp reply send failed bytes=%u", static_cast<unsigned>(message.size()));
+    }
 }
 
 bool Protocol::IsTimeout() const {
