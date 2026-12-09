@@ -119,5 +119,4 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
 # CONFIG_LV_BUILD_EXAMPLES is not set
 
 # CONFIG_LV_BUILD_DEMOS is not set
-# 2.0.133：Log V2 省約 100 KB app 空間（每次 log 多吃一些 stack，系統監控會列出 stack 餘量偏低的任務）
-CONFIG_LOG_VERSION_2=y
+# 2.0.134：Log V2 實機會讓序列埠完全沒有 log 輸出（2.0.133），維持 V1
